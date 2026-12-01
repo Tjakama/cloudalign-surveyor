@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { getToken } from "next-auth/jwt";
 
 export async function middleware(request: NextRequest) {
-  const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET });
   const { pathname } = request.nextUrl;
 
+  // Check for our custom session cookies set during login
+  const sessionCookie = request.cookies.get("session")?.value;
+  const userCookie = request.cookies.get("currentUser")?.value;
+  const hasSession = Boolean(sessionCookie || userCookie);
+
   // Protect admin and department routes
-  if (!token && pathname !== "/auth/signin") {
+  if (!hasSession && pathname !== "/login") {
     return NextResponse.redirect(new URL('/login', request.url));
   }
 

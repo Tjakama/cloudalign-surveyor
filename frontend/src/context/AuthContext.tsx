@@ -25,8 +25,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Fetch users from Supabase database on load
   useEffect(() => {
+    // 1. Load active user from localStorage immediately on mount
+    const savedUser = localStorage.getItem('currentUser');
+    if (savedUser) {
+      try {
+        setCurrentUser(JSON.parse(savedUser));
+      } catch (e) {
+        console.error('Failed to parse saved user:', e);
+      }
+    }
+
+    // 2. Fetch users list for dropdowns/management
     fetchUsers();
   }, []);
 
@@ -34,10 +44,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const res = await fetch('/api/admin/users');
       const data = await res.json();
-      if (res.ok && data.success && data.users.length > 0) {
+      if (res.ok && data.success && data.users) {
         setUsers(data.users);
-        // Default to the first user if none selected
-        setCurrentUser(data.users[0]);
       }
     } catch (err) {
       console.error('Failed to fetch users from database:', err);
@@ -50,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const found = users.find((u) => u.id === userId);
     if (found) {
       setCurrentUser(found);
+      localStorage.setItem('currentUser', JSON.stringify(found));
     }
   };
 

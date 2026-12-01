@@ -3,10 +3,22 @@ import { PrismaClient } from "@prisma/client";
 
 export const dynamic = 'force-dynamic';
 
-const prisma = new PrismaClient();
+const globalForPrisma = global as unknown as { prisma: PrismaClient };
+const prisma = globalForPrisma.prisma || new PrismaClient();
+if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
 
 export async function GET() {
   try {
+    if (!process.env.DATABASE_URL) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "DATABASE_URL is not configured for this deployment. Add the Supabase connection string in Vercel project settings, then redeploy.",
+        },
+        { status: 503 }
+      );
+    }
+
     const users = await prisma.user.findMany({
       select: {
         id: true,
@@ -14,12 +26,13 @@ export async function GET() {
         email: true,
         role: true,
       },
-      orderBy: { name: 'asc' },
+      orderBy: { name: "asc" },
     });
 
     return NextResponse.json({ success: true, users });
-  } catch (error) {
-    return NextResponse.json({ success: false, error: 'Failed to fetch users' }, { status: 500 });
+  } catch (error: any) {
+    console.error("GET users error:", error);
+    return NextResponse.json({ success: false, error: error.message || "Failed to fetch users" }, { status: 500 });
   }
 }
 
@@ -91,7 +104,6 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ success: false, error: "User ID or email is required" }, { status: 400 });
     }
 
-    // Try deleting by ID first, fallback to email if needed
     try {
       if (id) {
         await prisma.user.delete({ where: { id } });
@@ -99,7 +111,6 @@ export async function DELETE(request: Request) {
         await prisma.user.delete({ where: { email } });
       }
     } catch (dbErr) {
-      // If record wasn't found by ID, try deleting by their email address as a fallback
       if (email) {
         await prisma.user.delete({ where: { email } });
       } else {

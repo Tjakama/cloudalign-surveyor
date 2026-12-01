@@ -8,18 +8,29 @@ export default function AdminUsersPage() {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('ENGINEER');
   const [loading, setLoading] = useState(false);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState('');
 
   useEffect(() => {
     fetchUsers();
   }, []);
 
   const fetchUsers = async () => {
+    setUsersLoading(true);
+    setUsersError('');
     try {
       const res = await fetch('/api/admin/users');
-      const data = await res.json();
-      if (data.success) setUsers(data.users);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `Unable to load users (HTTP ${res.status}).`);
+      }
+      setUsers(data.users || []);
     } catch (err) {
-      console.error('Failed to fetch users');
+      const message = err instanceof Error ? err.message : 'Unable to connect to the database.';
+      setUsersError(message);
+      console.error('Failed to fetch users:', err);
+    } finally {
+      setUsersLoading(false);
     }
   };
 
@@ -156,7 +167,20 @@ export default function AdminUsersPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800">
-            {users.length === 0 ? (
+            {usersLoading ? (
+              <tr>
+                <td colSpan={4} className="p-8 text-center text-slate-400">Loading users…</td>
+              </tr>
+            ) : usersError ? (
+              <tr>
+                <td colSpan={4} className="p-8 text-center">
+                  <p className="text-red-300">Could not load users: {usersError}</p>
+                  <button type="button" onClick={fetchUsers} className="mt-3 text-blue-400 hover:text-blue-300 font-bold">
+                    Try again
+                  </button>
+                </td>
+              </tr>
+            ) : users.length === 0 ? (
               <tr>
                 <td colSpan={4} className="p-8 text-center text-slate-500 italic">
                   No users found in database. Add your first team member above!
