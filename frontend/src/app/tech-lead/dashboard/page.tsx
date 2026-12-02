@@ -253,8 +253,7 @@ const validTasks = tasks.filter(
             onClose={() => setIsModalOpen(false)}
             task={selectedTask}
             onSaved={fetchTasks}
-            editorName={techLeadProfile.name}
-            editorEmail={techLeadProfile.email}
+            editorRole="TECH_LEAD"
           />
         ) : (
           <MaterialListModal

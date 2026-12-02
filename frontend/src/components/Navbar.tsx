@@ -12,10 +12,11 @@ interface NavbarProps {
 export default function Navbar({ userName, userRole, userEmail }: NavbarProps) {
   const router = useRouter()
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     // Clear user session storage
     localStorage.removeItem("currentUser");
     localStorage.removeItem("cloudalign_auth");
+    await fetch('/api/auth/logout', { method: 'POST' });
     
     // Push directly to the login page route
     router.push("/login")

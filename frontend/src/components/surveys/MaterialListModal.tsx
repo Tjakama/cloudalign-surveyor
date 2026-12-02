@@ -3,6 +3,27 @@
 import React from 'react';
 import { SurveyTask } from '@/context/TaskContext';
 
+interface SurveyModalData extends Record<string, unknown> {
+  siteName?: string;
+  materialsBOM?: Array<{ category?: string; item?: string; qty?: string | number; specs?: string }>;
+  inverterModel?: string;
+  panelType?: string;
+  panelCount?: string | number;
+  indoorAp?: { model?: string; quantity?: string | number };
+  outdoorAp?: { model?: string; quantity?: string | number };
+  switchModel?: string;
+  cablingType?: string;
+  cablingLength?: string | number;
+  notes?: string;
+}
+
+type MaterialModalTask = SurveyTask & {
+  surveyData?: SurveyModalData;
+  clientName?: string;
+  location?: string;
+  surveyType: string;
+};
+
 interface MaterialListModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -11,15 +32,22 @@ interface MaterialListModalProps {
 
 export default function MaterialListModal({ isOpen, onClose, task }: MaterialListModalProps) {
   if (!isOpen) return null;
+  const modalTask = task as MaterialModalTask;
 
   // Check if engineer has submitted actual survey data or if task is in review/sales status
   const hasEngineerSubmitted = 
     task.status === 'Pending Review' || 
     task.status === 'Ready for Sales' || 
-    (task.surveyData && Object.keys(task.surveyData).length > 0);
+    (modalTask.surveyData && Object.keys(modalTask.surveyData).length > 0);
 
-  const isSolar = task.surveyType.toLowerCase().includes('solar');
-  const survey = task.surveyData || {};
+  const isSolar = modalTask.surveyType.toLowerCase().includes('solar');
+  const survey = modalTask.surveyData || {};
+  const materialRows = Array.isArray(survey.materialsBOM)
+    ? survey.materialsBOM as Array<{ category?: string; item?: string; qty?: string | number; specs?: string }>
+    : [
+        ...(typeof survey.inverterModel === 'string' && survey.inverterModel.trim() ? [{ category: 'Inverter', item: survey.inverterModel, qty: '—', specs: '—' }] : []),
+        ...(typeof survey.panelType === 'string' && survey.panelType.trim() ? [{ category: 'Solar Panels', item: survey.panelType, qty: typeof survey.panelCount === 'string' || typeof survey.panelCount === 'number' ? `${survey.panelCount} units` : '—', specs: '—' }] : []),
+      ];
 
   return (
     <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
@@ -30,10 +58,10 @@ export default function MaterialListModal({ isOpen, onClose, task }: MaterialLis
               Technical Material Checklist & Bill of Materials
             </span>
             <h2 className="text-xl font-black text-white mt-1">
-              {survey.siteName || task.clientName}
+              {survey.siteName || modalTask.clientName}
             </h2>
             <p className="text-slate-400 mt-0.5">
-              📍 Location: {task.location} | Domain: {task.surveyType}
+              📍 Location: {modalTask.location} | Domain: {modalTask.surveyType}
             </p>
           </div>
           <button
@@ -66,20 +94,14 @@ export default function MaterialListModal({ isOpen, onClose, task }: MaterialLis
                 </thead>
                 <tbody className="divide-y divide-slate-800/40 text-slate-200">
                   {isSolar ? (
-                    <>
-                      <tr className="hover:bg-slate-900/50 transition-colors">
-                        <td className="p-3.5"><span className="px-2 py-0.5 bg-slate-800 rounded font-bold text-[9px] text-amber-400">Inverter</span></td>
-                        <td className="p-3.5 font-medium text-white">{survey.inverterModel || 'Huawei SUN2000 Hybrid Inverter'}</td>
-                        <td className="p-3.5 text-center font-bold text-emerald-400">1 Unit</td>
-                        <td className="p-3.5 text-right text-slate-400">5kW Hybrid</td>
+                    materialRows.length ? materialRows.map((row, index) => (
+                      <tr key={`${row.category || 'Material'}-${index}`} className="hover:bg-slate-900/50 transition-colors">
+                        <td className="p-3.5"><span className="px-2 py-0.5 bg-slate-800 rounded font-bold text-[9px] text-amber-400">{row.category || 'Material'}</span></td>
+                        <td className="p-3.5 font-medium text-white">{row.item || '—'}</td>
+                        <td className="p-3.5 text-center font-bold text-emerald-400">{row.qty ?? '—'}</td>
+                        <td className="p-3.5 text-right text-slate-400">{row.specs || '—'}</td>
                       </tr>
-                      <tr className="hover:bg-slate-900/50 transition-colors">
-                        <td className="p-3.5"><span className="px-2 py-0.5 bg-slate-800 rounded font-bold text-[9px] text-amber-400">Solar Panels</span></td>
-                        <td className="p-3.5 font-medium text-white">{survey.panelType || 'Monocrystalline 550W High-Efficiency'}</td>
-                        <td className="p-3.5 text-center font-bold text-emerald-400">{survey.panelCount || '6'} Units</td>
-                        <td className="p-3.5 text-right text-slate-400">PV Array</td>
-                      </tr>
-                    </>
+                    )) : <tr><td colSpan={4} className="p-8 text-center text-slate-400">No solar BOM has been submitted for this task yet.</td></tr>
                   ) : (
                     <>
                       {/* Indoor AP Row */}

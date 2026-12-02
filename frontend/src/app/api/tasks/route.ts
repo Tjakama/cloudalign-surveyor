@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { PrismaClient } from '@prisma/client';
+import { getSurveyTaskAccess } from '@/lib/server/taskAccess';
+import { deleteSolarPhotos } from '@/lib/server/supabaseStorage';
 
 const prisma = new PrismaClient();
 
@@ -43,6 +45,9 @@ export async function POST(request: Request) {
       contactPhone, 
       surveyType, 
       surveyor, 
+      assignedEngineerId,
+      assignedEngineerName,
+      assignedEngineerEmail,
       status 
     } = body;
 
@@ -51,7 +56,7 @@ export async function POST(request: Request) {
         title: title || `${surveyType || 'Survey'} - ${clientName || 'Site'}`,
         clientName: clientName || '',
         siteName: siteName || clientName || '',
-        surveyor: surveyor || '',
+        surveyor: assignedEngineerName || surveyor || '',
         status: status || 'PENDING_REVIEW',
         surveyData: {
           clientName,
@@ -60,6 +65,9 @@ export async function POST(request: Request) {
           contactPerson,
           contactPhone,
           surveyType: surveyType || 'Solar & Power Audit',
+          assignedEngineerId: assignedEngineerId || undefined,
+          assignedEngineerName: assignedEngineerName || undefined,
+          assignedEngineerEmail: assignedEngineerEmail || undefined,
           materialsBOM: [],
         },
       },
@@ -84,37 +92,117 @@ export async function PATCH(request: Request) {
       contactPerson, 
       contactPhone, 
       status, 
-      surveyData 
+      surveyData,
+      expectedVersion,
     } = body;
 
     if (!id) {
       return NextResponse.json({ success: false, error: 'Task ID is required' }, { status: 400 });
     }
 
-    const extractedClient = clientName || surveyData?.clientName;
-    const extractedSite = siteName || surveyData?.siteName || extractedClient;
-
     // Merge existing surveyData with any new updates
     const existingTask = await prisma.task.findUnique({ where: { id } });
-    const currentSurveyData = (existingTask?.surveyData as object) || {};
+    if (!existingTask) return NextResponse.json({ success: false, error: 'Survey task not found' }, { status: 404 });
 
+    const currentSurveyData = existingTask.surveyData && typeof existingTask.surveyData === 'object' && !Array.isArray(existingTask.surveyData)
+      ? existingTask.surveyData as Record<string, any>
+      : {};
+    const currentReport = currentSurveyData.solarReport && typeof currentSurveyData.solarReport === 'object'
+      ? currentSurveyData.solarReport as Record<string, any>
+      : {};
+    const hasReportUpdate = Boolean(surveyData && Object.prototype.hasOwnProperty.call(surveyData, 'solarReport'));
+    const hasDraftUpdate = Boolean(surveyData && Object.prototype.hasOwnProperty.call(surveyData, 'solarDraft'));
+    const access = hasReportUpdate || hasDraftUpdate ? await getSurveyTaskAccess(request, id) : null;
+    if (access && 'error' in access) {
+      return NextResponse.json({ success: false, error: access.error }, { status: access.status });
+    }
+
+    if (hasDraftUpdate && access && !('error' in access) && access.actor.role !== 'ENGINEER') {
+      return NextResponse.json({ success: false, error: 'Only the assigned engineer can save a survey draft.' }, { status: 403 });
+    }
+
+    let reportUpdate: Record<string, any> | null = null;
+    if (hasReportUpdate && access && !('error' in access)) {
+      const actor = access.actor;
+      const previousStatus = String(currentReport.status || (['PENDING_REVIEW', 'Pending Review'].includes(existingTask.status) ? 'Submitted' : 'Draft'));
+      const nextStatus = String(surveyData.solarReport?.status || previousStatus);
+      const version = Number(currentReport.editVersion || 0);
+      if (expectedVersion !== undefined && Number(expectedVersion) !== version) {
+        return NextResponse.json({ success: false, error: 'This report changed after you opened it. Reload the latest version before saving.' }, { status: 409 });
+      }
+
+      if (actor.role === 'ENGINEER') {
+        const mayEdit = previousStatus === 'Draft' || previousStatus === 'Needs changes';
+        const maySubmit = nextStatus === 'Submitted' && mayEdit;
+        if (!mayEdit || (nextStatus !== previousStatus && !maySubmit)) {
+          return NextResponse.json({ success: false, error: 'This report is with the Tech Lead and is not editable by the Engineer right now.' }, { status: 403 });
+        }
+      } else {
+        const mayEdit = previousStatus === 'Submitted';
+        const mayReview = nextStatus === previousStatus || (mayEdit && (nextStatus === 'Needs changes' || nextStatus === 'Approved'));
+        if (!mayEdit || !mayReview) {
+          return NextResponse.json({ success: false, error: 'The Tech Lead can edit or review submitted reports only.' }, { status: 403 });
+        }
+        if (nextStatus === 'Needs changes' && !String(surveyData.solarReport?.reviewNote || '').trim()) {
+          return NextResponse.json({ success: false, error: 'Add a review note before requesting changes.' }, { status: 400 });
+        }
+      }
+
+      reportUpdate = {
+        ...currentReport,
+        ...surveyData.solarReport,
+        status: nextStatus,
+        updatedBy: `${actor.name} (${actor.email})`,
+        updatedAt: new Date().toISOString(),
+        editVersion: version + 1,
+      };
+      surveyData.solarReport = reportUpdate;
+    }
+
+    const extractedClient = clientName || surveyData?.clientName;
+    const extractedSite = siteName || surveyData?.siteName || extractedClient;
     const updatedSurveyData = surveyData ? {
       ...currentSurveyData,
       ...surveyData,
-      ...(location && { location }),
-      ...(contactPerson && { contactPerson }),
-      ...(contactPhone && { contactPhone }),
+      ...(location !== undefined && { location }),
+      ...(contactPerson !== undefined && { contactPerson }),
+      ...(contactPhone !== undefined && { contactPhone }),
     } : currentSurveyData;
 
-    const updatedTask = await prisma.task.update({
-      where: { id },
-      data: {
-        ...(extractedClient !== undefined && { clientName: extractedClient }),
-        ...(extractedSite !== undefined && { siteName: extractedSite }),
-        ...(status !== undefined && { status }),
-        surveyData: updatedSurveyData,
-      },
-    });
+    const previousPhotoPaths: string[] = Array.isArray(currentReport.photos)
+      ? currentReport.photos.map((photo: { storagePath?: unknown }) => photo.storagePath).filter((path: unknown): path is string => typeof path === 'string')
+      : [];
+    const nextPhotos = reportUpdate?.photos;
+    const nextPhotoPaths: string[] = Array.isArray(nextPhotos)
+      ? nextPhotos.map((photo: { storagePath?: unknown }) => photo.storagePath).filter((path: unknown): path is string => typeof path === 'string')
+      : previousPhotoPaths;
+    const removedPhotoPaths = previousPhotoPaths.filter((path) => !nextPhotoPaths.includes(path));
+
+    const updateData = {
+      ...(extractedClient !== undefined && { clientName: extractedClient }),
+      ...(extractedSite !== undefined && { siteName: extractedSite }),
+      ...(status !== undefined && { status }),
+      surveyData: updatedSurveyData,
+    };
+    let updatedTask;
+    if (hasReportUpdate || hasDraftUpdate) {
+      const nextUpdatedAt = new Date(Math.max(Date.now(), existingTask.updatedAt.getTime() + 1));
+      const updated = await prisma.task.updateMany({
+        where: { id, updatedAt: existingTask.updatedAt },
+        data: { ...updateData, updatedAt: nextUpdatedAt },
+      });
+      if (updated.count !== 1) {
+        return NextResponse.json({ success: false, error: 'This task changed while you were saving. Reload the latest version and try again.' }, { status: 409 });
+      }
+      updatedTask = await prisma.task.findUnique({ where: { id } });
+    } else {
+      updatedTask = await prisma.task.update({ where: { id }, data: updateData });
+    }
+
+    if (removedPhotoPaths.length) {
+      try { await deleteSolarPhotos(removedPhotoPaths); }
+      catch (cleanupError) { console.error('Could not remove detached solar photos from storage:', cleanupError); }
+    }
 
     return NextResponse.json({ success: true, task: updatedTask });
   } catch (error: any) {

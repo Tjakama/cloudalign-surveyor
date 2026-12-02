@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { PrismaClient } from "@prisma/client";
+import { createSessionToken } from '@/lib/server/authSession';
 
 const globalForPrisma = global as unknown as { prisma: PrismaClient };
 const prisma = globalForPrisma.prisma || new PrismaClient();
@@ -7,17 +8,17 @@ if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
 
 function attachSessionCookies(response: NextResponse, user: { id: string; name: string; email: string; role: string }) {
   const cookieOptions = {
-    httpOnly: false,
+    httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax" as const,
     path: "/",
     maxAge: 60 * 60 * 24 * 7, // 7 days
   };
 
-  response.cookies.set("session", JSON.stringify(user), cookieOptions);
-  response.cookies.set("currentUser", JSON.stringify(user), cookieOptions);
-  response.cookies.set("role", user.role, cookieOptions);
-  response.cookies.set("auth_token", user.id, cookieOptions);
+  response.cookies.set("session", createSessionToken(user.id), cookieOptions);
+  response.cookies.set("currentUser", "", { ...cookieOptions, maxAge: 0 });
+  response.cookies.set("role", "", { ...cookieOptions, maxAge: 0 });
+  response.cookies.set("auth_token", "", { ...cookieOptions, maxAge: 0 });
   return response;
 }
 

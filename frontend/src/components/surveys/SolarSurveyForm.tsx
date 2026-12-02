@@ -1,495 +1,361 @@
 'use client';
 
-import React, { useState } from 'react';
-import SolarSurveyPhotoCapture, { REQUIRED_SOLAR_PHOTO_CATEGORIES } from './SolarSurveyPhotoCapture';
-import type { SolarReportContent, SolarReportPhoto } from './solarSurveyReportUtils';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import SolarSurveyBomStep from './SolarSurveyBomStep';
+import SolarSurveyPhotosStep from './SolarSurveyPhotosStep';
+import SolarSurveySystemStep from './SolarSurveySystemStep';
+import { REQUIRED_SOLAR_PHOTO_CATEGORIES } from './SolarSurveyPhotoCapture';
+import { buildSolarBom, getCombinerBoxRecommendation, getInitialSolarSurveyDraft } from './solarSurveyDraftUtils';
+import type { SolarSurveyDraft, SolarSurveyTaskData } from './solarSurveyDraftUtils';
+import { migrateInlineSolarPhotos } from './solarSurveyPhotoUtils';
+import type { SolarReportContent } from './solarSurveyReportUtils';
 
-interface SolarSurveyFormTaskData {
-  siteName?: string;
-  clientName?: string;
-  location?: string;
-  contactPerson?: string;
-  contactPhone?: string;
-  surveyData?: {
-    siteName?: string;
-    clientName?: string;
-    location?: string;
-    contactPerson?: string;
-    contactPhone?: string;
-    surveyType?: string;
-    solarReport?: Partial<SolarReportContent>;
-  };
-  solarReport?: Partial<SolarReportContent>;
+const steps = [
+  { title: 'System details', subtitle: 'Location, load and mounting area' },
+  { title: 'Installation photos', subtitle: 'Panel area, inverter and DB' },
+  { title: 'BOM review', subtitle: 'Confirm equipment and quantities' },
+] as const;
+const EMPTY_SURVEY_DATA: NonNullable<SolarSurveyTaskData['surveyData']> = {};
+
+interface SolarSurveyFormProps {
+  taskId: string;
+  taskData?: SolarSurveyTaskData;
+  onSubmitted?: () => void;
 }
 
-export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: { taskId: string; taskData?: SolarSurveyFormTaskData; onSubmitted?: () => void }) {
+export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: SolarSurveyFormProps) {
+  const assignedSurveyData = taskData?.surveyData || EMPTY_SURVEY_DATA;
+  const assignedReport = useMemo(
+    () => (assignedSurveyData.solarReport || taskData?.solarReport || {}) as Partial<SolarReportContent>,
+    [assignedSurveyData.solarReport, taskData?.solarReport],
+  );
+  const [draft, setDraft] = useState<SolarSurveyDraft>(() => getInitialSolarSurveyDraft(taskData));
+  const [currentStep, setCurrentStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('Draft saved when you edit');
+  const [error, setError] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [reportStatus, setReportStatus] = useState(assignedReport.status || 'Draft');
+  const [reviewNote] = useState(assignedReport.reviewNote || '');
+  const editVersionRef = useRef(assignedReport.editVersion || 0);
+  const firstAutosaveRef = useRef(true);
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savingQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 
-  const assignedSurveyData = taskData?.surveyData;
-  const clientName = taskData?.clientName || assignedSurveyData?.clientName || '';
-  const siteName = taskData?.siteName || assignedSurveyData?.siteName || clientName;
-  const contactPerson = taskData?.contactPerson || assignedSurveyData?.contactPerson || '';
-  const contactPhone = taskData?.contactPhone || assignedSurveyData?.contactPhone || '';
+  const updateDraft = useCallback((field: keyof SolarSurveyDraft, value: string | number) => {
+    setDraft((current) => ({ ...current, [field]: value }));
+    setSaveMessage('Unsaved changes');
+  }, []);
 
-  // 1. GPS is captured by the engineer; client and contact details come from the lead's task.
-  const [coordinates, setCoordinates] = useState(taskData?.location || assignedSurveyData?.location || '');
-  const [solarPhotos, setSolarPhotos] = useState<SolarReportPhoto[]>(
-    taskData?.solarReport?.photos || assignedSurveyData?.solarReport?.photos || [],
-  );
+  const persistDraft = useCallback(async (snapshot: SolarSurveyDraft) => {
+    const save = async () => {
+      if (submitted) return false;
+      setSavingDraft(true);
+      setSaveMessage('Saving draft…');
+      setError('');
+      try {
+        const storedPhotos = await migrateInlineSolarPhotos(taskId, snapshot.photos);
+        const savedDraft = { ...snapshot, photos: storedPhotos };
+        if (storedPhotos.some((photo, index) => photo.storagePath !== snapshot.photos[index]?.storagePath)) {
+          setDraft((current) => ({ ...current, photos: storedPhotos }));
+        }
+        const response = await fetch('/api/tasks', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: taskId,
+            expectedVersion: editVersionRef.current,
+            surveyData: {
+              solarDraft: savedDraft,
+              solarReport: {
+                ...assignedReport,
+                status: reportStatus === 'Needs changes' ? 'Needs changes' : 'Draft',
+                reviewNote,
+                additionalMaterials: snapshot.additionalMaterials,
+              },
+            },
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.error || 'Could not save the draft.');
+        const savedReport = result.task?.surveyData?.solarReport;
+        if (typeof savedReport?.editVersion === 'number') editVersionRef.current = savedReport.editVersion;
+        setSaveMessage(`Saved ${new Date(savedReport?.updatedAt || Date.now()).toLocaleTimeString()}`);
+        return true;
+      } catch (draftError) {
+        setSaveMessage('Draft not saved');
+        setError(draftError instanceof Error ? draftError.message : 'Could not save the draft.');
+        return false;
+      } finally {
+        setSavingDraft(false);
+      }
+    };
 
-  // 2. System & Structural Parameters state
-  const [peakLoad, setPeakLoad] = useState('');
-  const [structureArea, setStructureArea] = useState('');
-  const [roofingSpec, setRoofingSpec] = useState('');
+    const nextSave = savingQueueRef.current.catch(() => undefined).then(save);
+    savingQueueRef.current = nextSave;
+    return nextSave;
+  }, [assignedReport, reportStatus, reviewNote, submitted, taskId]);
 
-  // 3. Custom Equipment & Inventory Specification Inputs (BOM)
-  const [inverterName, setInverterName] = useState('');
-  const [inverterSpecs, setInverterSpecs] = useState('');
-  const [inverterQty, setInverterQty] = useState(1);
+  const serializedDraft = JSON.stringify(draft);
+  useEffect(() => {
+    if (firstAutosaveRef.current) {
+      firstAutosaveRef.current = false;
+      return;
+    }
+    if (submitted) return;
+    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    autosaveTimerRef.current = setTimeout(() => {
+      void persistDraft(JSON.parse(serializedDraft) as SolarSurveyDraft);
+    }, 900);
+    return () => {
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    };
+  }, [persistDraft, serializedDraft, submitted]);
 
-  const [panelName, setPanelName] = useState('');
-  const [panelSpecs, setPanelSpecs] = useState('');
-  const [panelQty, setPanelQty] = useState(8);
-
-  const [batteryName, setBatteryName] = useState('');
-  const [batterySpecs, setBatterySpecs] = useState('');
-  const [batteryQty, setBatteryQty] = useState(1);
-
-  // Dedicated Cabling States
-  const [houseWireSize, setHouseWireSize] = useState('');
-  const [houseWireLength, setHouseWireLength] = useState('');
-
-  const [solarCableSize, setSolarCableSize] = useState('');
-  const [solarCableLength, setSolarCableLength] = useState('');
-
-  const [batteryCableSize, setBatteryCableSize] = useState('');
-  const [batteryCableLength, setBatteryCableLength] = useState('');
-
-  // Terminals, Trunking & Conduits
-  const [trunkingName, setTrunkingName] = useState('');
-  const [trunkingSpecs, setTrunkingSpecs] = useState('');
-
-  const [conduitName, setConduitName] = useState('');
-  const [conduitSpecs, setConduitSpecs] = useState('');
-
-  // Auto-Detect GPS function
-  const handleAutoDetectGPS = () => {
+  const handleAutoDetectGps = () => {
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser');
+      setError('Location services are not supported by this browser.');
       return;
     }
     setGpsLoading(true);
+    setError('');
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const lat = position.coords.latitude.toFixed(6);
-        const lng = position.coords.longitude.toFixed(6);
-        setCoordinates(`${lat}, ${lng}`);
+        updateDraft('coordinates', `${position.coords.latitude.toFixed(6)}, ${position.coords.longitude.toFixed(6)}`);
         setGpsLoading(false);
       },
-      (error) => {
-        console.error('Error fetching location:', error);
-        alert('Unable to retrieve location. Please check browser permissions.');
+      (gpsError) => {
+        setError(gpsError.message || 'Unable to retrieve GPS. Check browser location permission.');
         setGpsLoading(false);
       },
-      { enableHighAccuracy: true }
+      { enableHighAccuracy: true, timeout: 15000 },
     );
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const requiredPhotosCaptured = REQUIRED_SOLAR_PHOTO_CATEGORIES.every((category) =>
+    draft.photos.some((photo) => photo.category === category.title),
+  );
+  const requiredPhotosCount = REQUIRED_SOLAR_PHOTO_CATEGORIES.length;
+  const capturedRequiredPhotosCount = REQUIRED_SOLAR_PHOTO_CATEGORIES.filter((category) =>
+    draft.photos.some((photo) => photo.category === category.title),
+  ).length;
+  const remainingRequiredPhotosCount = requiredPhotosCount - capturedRequiredPhotosCount;
+
+  const goForward = () => {
+    setError('');
+    if (currentStep === 0) {
+      if (!draft.coordinates.trim() || !draft.peakLoad.trim() || !draft.structureArea.trim() || !draft.roofingSpec.trim()) {
+        setError('Complete the GPS, system load, mounting area and roof details to continue.');
+        return;
+      }
+    }
+    if (currentStep === 1 && !requiredPhotosCaptured) {
+      setError('Capture all three required installation photos before continuing.');
+      return;
+    }
+    setCurrentStep((step) => Math.min(step + 1, steps.length - 1));
+  };
+
+  const handleSubmit = async () => {
+    const recommendation = getCombinerBoxRecommendation(draft.pvStringCount);
+    const submissionDraft = draft.combinerBoxType === 'Not required'
+      ? draft
+      : { ...draft, combinerBoxType: recommendation?.type || '', combinerBoxQty: recommendation?.quantity || 0 };
+    if (!Number.isInteger(draft.pvStringCount) || draft.pvStringCount < 1) {
+      setCurrentStep(2);
+      setError('Enter the planned number of PV input strings.');
+      return;
+    }
+    if (draft.combinerBoxType === 'Not required' && !draft.combinerBoxSpecs.trim()) {
+      setCurrentStep(2);
+      setError('Add the reason a combiner box is not required.');
+      return;
+    }
+    if (draft.combinerBoxType !== 'Not required' && !recommendation) {
+      setCurrentStep(2);
+      setError('The combiner box could not be selected from the planned PV string count.');
+      return;
+    }
+    const acConductorComplete = [
+      [draft.houseWireRedSize, draft.houseWireRedLength],
+      [draft.houseWireBlackSize, draft.houseWireBlackLength],
+      [draft.houseWireEarthSize, draft.houseWireEarthLength],
+    ].every(([size, length]) => Boolean(size?.trim()) && Number(length) > 0);
+    if (!acConductorComplete) {
+      setCurrentStep(2);
+      setError('Choose a size and enter a run length for the red, black, and earth AC wires.');
+      return;
+    }
+    const solarCableComplete = [
+      [draft.solarCableRedSize, draft.solarCableRedLength],
+      [draft.solarCableBlackSize, draft.solarCableBlackLength],
+    ].every(([size, length]) => Boolean(size?.trim()) && Number(length) > 0);
+    if (!solarCableComplete) {
+      setCurrentStep(2);
+      setError('Choose sizes and enter run lengths for both red and black solar cables.');
+      return;
+    }
+    const hasBattery = Boolean(draft.batteryName.trim() || draft.batterySpecs.trim() || draft.batteryQty > 0);
+    const batteryCableComplete = [
+      [draft.batteryCableRedSize, draft.batteryCableRedLength],
+      [draft.batteryCableBlackSize, draft.batteryCableBlackLength],
+    ].every(([size, length]) => Boolean(size?.trim()) && Number(length) > 0);
+    if (hasBattery && !batteryCableComplete) {
+      setCurrentStep(2);
+      setError('Choose sizes and enter run lengths for both red and black battery cables, or remove battery storage from the BOM.');
+      return;
+    }
+    if (buildSolarBom(draft).length === 0) {
+      setCurrentStep(2);
+      setError('Add at least one material to the BOM before submitting the survey.');
+      return;
+    }
+    if (!requiredPhotosCaptured) {
+      setCurrentStep(1);
+      setError('Capture all three required installation photos before submitting.');
+      return;
+    }
     setLoading(true);
+    setError('');
+    setSubmitted(true);
+    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
 
-    const bomList = [
-      {
-        category: 'Inverter',
-        item: inverterName || 'Huawei SUN2000 Hybrid Inverter',
-        qty: `${inverterQty} Unit`,
-        specs: inverterSpecs || '5kW Hybrid',
-      },
-      {
-        category: 'Solar Array',
-        item: panelName || 'Monocrystalline 550W High-Efficiency',
-        qty: `${panelQty} Units`,
-        specs: panelSpecs || roofingSpec || 'Standard Tilt',
-      },
-      {
-        category: 'Battery Storage',
-        item: batteryName || 'LiFePO4 Lithium Backup Battery',
-        qty: `${batteryQty} Units`,
-        specs: batterySpecs || '48V Bank',
-      },
-      {
-        category: 'Cabling — House Wire',
-        item: `AC House Wire (${houseWireSize || '4mm²'})`,
-        qty: houseWireLength ? `${houseWireLength}m` : '1 Roll',
-        specs: 'AC Distribution / Twin & Earth',
-      },
-      {
-        category: 'Cabling — Solar Cable',
-        item: `PV Solar Cable (${solarCableSize || '6mm²'})`,
-        qty: solarCableLength ? `${solarCableLength}m` : '1 Roll',
-        specs: 'UV-Resistant DC PV1-F',
-      },
-      {
-        category: 'Cabling — Battery Cable',
-        item: `Battery Interconnect (${batteryCableSize || '25mm²'})`,
-        qty: batteryCableLength ? `${batteryCableLength}m` : '1 Set',
-        specs: 'High-Current Flexible Cable',
-      },
-      {
-        category: 'Terminals & Trunking',
-        item: trunkingName || 'Tinned Copper Lugs & 50x50mm Trunking',
-        qty: 'Accessory Pack',
-        specs: trunkingSpecs || 'Mounting Hardware',
-      },
-      {
-        category: 'Conduit Run',
-        item: conduitName || 'Flexible PVC — 20mm',
-        qty: 'Route Kit',
-        specs: conduitSpecs || 'Inspection Box + Bends',
-      },
-    ];
-
+    const materialsBOM = buildSolarBom(submissionDraft);
+    const solarReport = {
+      ...assignedReport,
+      status: 'Submitted',
+      reviewNote: '',
+      additionalMaterials: draft.additionalMaterials,
+      photos: draft.photos,
+      editVersion: editVersionRef.current,
+    };
     try {
-      const res = await fetch('/api/tasks', {
+      await savingQueueRef.current;
+      const storedPhotos = await migrateInlineSolarPhotos(taskId, draft.photos);
+      setDraft((current) => ({ ...current, photos: storedPhotos }));
+      solarReport.photos = storedPhotos;
+      const response = await fetch('/api/tasks', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: taskId,
-          clientName,
-          siteName,
-          location: coordinates,
-          contactPerson,
-          contactPhone,
+          expectedVersion: editVersionRef.current,
+          clientName: taskData?.clientName || assignedSurveyData.clientName || '',
+          siteName: taskData?.siteName || assignedSurveyData.siteName || taskData?.clientName || assignedSurveyData.clientName || '',
+          location: draft.coordinates,
+          contactPerson: taskData?.contactPerson || assignedSurveyData.contactPerson || '',
+          contactPhone: taskData?.contactPhone || assignedSurveyData.contactPhone || '',
           status: 'PENDING_REVIEW',
           surveyData: {
-            surveyType: assignedSurveyData?.surveyType || 'Solar & Power Audit',
-            clientName,
-            location: coordinates,
-            contactPerson,
-            contactPhone,
-            peakLoad,
-            structureArea,
-            roofingSpec,
-            materialsBOM: bomList,
-            solarReport: {
-              ...(taskData?.solarReport || assignedSurveyData?.solarReport || {}),
-              photos: solarPhotos,
-            },
+            ...assignedSurveyData,
+            surveyType: assignedSurveyData.surveyType || 'Solar & Power Audit',
+            clientName: taskData?.clientName || assignedSurveyData.clientName || '',
+            siteName: taskData?.siteName || assignedSurveyData.siteName || '',
+            location: draft.coordinates,
+            contactPerson: taskData?.contactPerson || assignedSurveyData.contactPerson || '',
+            contactPhone: taskData?.contactPhone || assignedSurveyData.contactPhone || '',
+            peakLoad: draft.peakLoad,
+            structureArea: draft.structureArea,
+            roofingSpec: draft.roofingSpec,
+            materialsBOM,
+            solarDraft: { ...submissionDraft, photos: storedPhotos },
+            solarReport,
           },
         }),
       });
-
-      if (res.ok && onSubmitted) {
-        onSubmitted();
-      }
-    } catch (err) {
-      console.error('Failed to submit survey:', err);
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || 'Could not submit the survey.');
+      const savedVersion = result.task?.surveyData?.solarReport?.editVersion;
+      if (typeof savedVersion === 'number') editVersionRef.current = savedVersion;
+      setReportStatus('Submitted');
+      setSaveMessage('Survey submitted to the Tech Lead');
+      onSubmitted?.();
+    } catch (submitError) {
+      setSubmitted(false);
+      setError(submitError instanceof Error ? submitError.message : 'Could not submit the survey.');
     } finally {
       setLoading(false);
     }
   };
 
+  const bom = buildSolarBom(draft);
+  const assignmentName = taskData?.siteName || assignedSurveyData.siteName || taskData?.clientName || assignedSurveyData.clientName || 'Assigned site';
+
+  if (submitted && reportStatus === 'Submitted') {
+    return (
+      <section className="mx-auto max-w-3xl rounded-3xl border border-emerald-200 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-2xl text-emerald-700" aria-hidden="true">✓</div>
+        <h2 className="mt-4 text-xl font-extrabold text-slate-900">Survey sent for review</h2>
+        <p className="mt-2 text-sm text-slate-600">Your photos, site details and materials summary have been sent to the Tech Lead.</p>
+        <p className="mt-4 text-xs text-slate-500">{assignmentName}</p>
+      </section>
+    );
+  }
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-8 bg-[#0B0F19] border border-slate-800 rounded-3xl p-6 md:p-8 shadow-2xl">
-      <div>
-        <h2 className="text-2xl font-black text-white">Solar Survey Form</h2>
-      </div>
-
-      {/* SECTION 1: GPS Site Location */}
-      <div className="space-y-4">
-        <h3 className="text-xs font-extrabold uppercase tracking-wider text-blue-400 border-b border-slate-800 pb-2">
-          1. GPS Site Location
-        </h3>
-        <div className="grid grid-cols-1 gap-4">
-          <div>
-            <div className="flex justify-between items-center mb-1">
-              <label className="text-xs text-slate-300 font-bold">Exact GPS Coordinates / Location</label>
-              <button
-                type="button"
-                onClick={handleAutoDetectGPS}
-                disabled={gpsLoading}
-                className="text-[10px] font-bold text-amber-400 hover:text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-lg transition-all"
-              >
-                {gpsLoading ? 'Detecting GPS...' : '📍 Auto-Detect GPS'}
-              </button>
-            </div>
-            <input
-              type="text"
-              required
-              value={coordinates}
-              onChange={(e) => setCoordinates(e.target.value)}
-              placeholder="-29.273723, 27.529160"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white font-mono"
-            />
-          </div>
+    <form onSubmit={(event) => event.preventDefault()} className="mx-auto max-w-5xl space-y-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-blue-700">Solar site survey</p>
+          <h1 className="mt-1 text-2xl font-black text-slate-900">{assignmentName}</h1>
+          <p className="mt-1 text-sm text-slate-600">Client and contact details come from the Tech Lead’s assignment.</p>
         </div>
-      </div>
-
-      {/* SECTION 2: System & Structural Parameters */}
-      <div className="space-y-4">
-        <h3 className="text-xs font-extrabold uppercase tracking-wider text-blue-400 border-b border-slate-800 pb-2">
-          2. System & Structural Parameters
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs text-slate-300 mb-1 font-bold">Peak System Load (kW / kVA)</label>
-            <input
-              type="text"
-              required
-              value={peakLoad}
-              onChange={(e) => setPeakLoad(e.target.value)}
-              placeholder="e.g. 5kW Peak"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-slate-300 mb-1 font-bold">Mounting Structure Area (m²)</label>
-            <input
-              type="text"
-              required
-              value={structureArea}
-              onChange={(e) => setStructureArea(e.target.value)}
-              placeholder="e.g. 35 m² rooftop"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-slate-300 mb-1 font-bold">Roofing Structure & Tilt</label>
-            <input
-              type="text"
-              required
-              value={roofingSpec}
-              onChange={(e) => setRoofingSpec(e.target.value)}
-              placeholder="e.g. IBR Corrugated, 15° Tilt"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white"
-            />
-          </div>
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-right">
+          <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">Report status</span>
+          <span className="text-sm font-bold text-slate-800">{reportStatus}</span>
         </div>
+      </header>
+
+      {reportStatus === 'Needs changes' && reviewNote && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="text-xs font-extrabold uppercase text-amber-800">Tech Lead feedback</p><p className="mt-1 whitespace-pre-wrap text-sm text-amber-900">{reviewNote}</p></div>}
+
+      <nav aria-label="Survey progress" className="grid grid-cols-3 gap-2">
+        {steps.map((step, index) => {
+          const complete = index < currentStep || (index === 1 && requiredPhotosCaptured && currentStep > 1);
+          const active = index === currentStep;
+          return (
+            <div key={step.title} aria-current={active ? 'step' : undefined} className={`rounded-xl border p-3 ${active ? 'border-blue-300 bg-blue-50' : complete ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-white'}`}>
+              <p className={`text-[10px] font-extrabold uppercase tracking-wide ${active ? 'text-blue-700' : complete ? 'text-emerald-700' : 'text-slate-500'}`}>Step {index + 1}{complete ? ' · Done' : ''}</p>
+              <p className="mt-1 text-xs font-bold text-slate-900">{step.title}</p>
+              <p className="mt-0.5 hidden text-[10px] text-slate-500 sm:block">{step.subtitle}</p>
+            </div>
+          );
+        })}
+      </nav>
+
+      <div className="min-h-72">
+        {currentStep === 0 && <SolarSurveySystemStep draft={draft} onChange={updateDraft} onDetectGps={handleAutoDetectGps} gpsLoading={gpsLoading} />}
+        {currentStep === 1 && <SolarSurveyPhotosStep taskId={taskId} photos={draft.photos} onChange={(photos) => { setDraft((current) => ({ ...current, photos })); setSaveMessage('Unsaved changes'); }} />}
+        {currentStep === 2 && <SolarSurveyBomStep draft={draft} bom={bom} onChange={updateDraft} />}
       </div>
 
-      <SolarSurveyPhotoCapture photos={solarPhotos} onChange={setSolarPhotos} />
-
-      {/* SECTION 4: Custom Equipment & Inventory Specification Inputs (BOM) */}
-      <div className="space-y-4">
-        <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-400 border-b border-slate-800 pb-2">
-          4. Equipment & Inventory Specification Inputs (BOM)
-        </h3>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Inverter Input */}
-          <div className="bg-slate-950/60 border border-slate-800 p-4 rounded-2xl space-y-3">
-            <label className="block text-xs font-bold text-slate-300 uppercase">Inverter Model & Specs</label>
-            <input
-              type="text"
-              value={inverterName}
-              onChange={(e) => setInverterName(e.target.value)}
-              placeholder="e.g. Huawei SUN2000 Hybrid Inverter"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
-            />
-            <input
-              type="text"
-              value={inverterSpecs}
-              onChange={(e) => setInverterSpecs(e.target.value)}
-              placeholder="Technical Specs (e.g. 5kW Hybrid / 3-Phase)"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
-            />
-            <div className="flex items-center space-x-2">
-              <span className="text-[10px] text-slate-400 font-bold">Required Qty:</span>
-              <input
-                type="number"
-                min="0"
-                value={inverterQty}
-                onChange={(e) => setInverterQty(Number(e.target.value))}
-                className="w-20 bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs text-white text-center"
-              />
-            </div>
+      <footer className="sticky bottom-0 z-20 -mx-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white/95 px-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] pt-3 shadow-[0_-10px_24px_rgba(15,23,42,0.08)] backdrop-blur sm:-mx-8 sm:px-8">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => void persistDraft(draft)} disabled={savingDraft || loading} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{savingDraft ? 'Saving…' : 'Save draft'}</button>
+            <span role="status" aria-live="polite" className="text-xs text-slate-500">{saveMessage}</span>
           </div>
-
-          {/* Solar Array Input */}
-          <div className="bg-slate-950/60 border border-slate-800 p-4 rounded-2xl space-y-3">
-            <label className="block text-xs font-bold text-slate-300 uppercase">Solar Array Panel Model & Specs</label>
-            <input
-              type="text"
-              value={panelName}
-              onChange={(e) => setPanelName(e.target.value)}
-              placeholder="e.g. Monocrystalline Panel"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
-            />
-            <input
-              type="text"
-              value={panelSpecs}
-              onChange={(e) => setPanelSpecs(e.target.value)}
-              placeholder="Technical Specs (e.g. 550W High-Efficiency)"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
-            />
-            <div className="flex items-center space-x-2">
-              <span className="text-[10px] text-slate-400 font-bold">Total Panel Count:</span>
-              <input
-                type="number"
-                min="0"
-                value={panelQty}
-                onChange={(e) => setPanelQty(Number(e.target.value))}
-                className="w-20 bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs text-white text-center"
-              />
-            </div>
-          </div>
-
-          {/* Battery Storage Input */}
-          <div className="bg-slate-950/60 border border-slate-800 p-4 rounded-2xl space-y-3">
-            <label className="block text-xs font-bold text-slate-300 uppercase">Battery Storage Model & Specs</label>
-            <input
-              type="text"
-              value={batteryName}
-              onChange={(e) => setBatteryName(e.target.value)}
-              placeholder="e.g. LiFePO4 Lithium Backup Battery"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
-            />
-            <input
-              type="text"
-              value={batterySpecs}
-              onChange={(e) => setBatterySpecs(e.target.value)}
-              placeholder="Technical Specs (e.g. 48V / 100Ah Bank)"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
-            />
-            <div className="flex items-center space-x-2">
-              <span className="text-[10px] text-slate-400 font-bold">Bank Units:</span>
-              <input
-                type="number"
-                min="0"
-                value={batteryQty}
-                onChange={(e) => setBatteryQty(Number(e.target.value))}
-                className="w-20 bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs text-white text-center"
-              />
-            </div>
-          </div>
-
-          {/* Terminals & Trunking Input */}
-          <div className="bg-slate-950/60 border border-slate-800 p-4 rounded-2xl space-y-3">
-            <label className="block text-xs font-bold text-slate-300 uppercase">Terminals & Trunking</label>
-            <input
-              type="text"
-              value={trunkingName}
-              onChange={(e) => setTrunkingName(e.target.value)}
-              placeholder="e.g. Tinned Copper Lugs & 50x50mm Trunking"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
-            />
-            <input
-              type="text"
-              value={trunkingSpecs}
-              onChange={(e) => setTrunkingSpecs(e.target.value)}
-              placeholder="Technical Specs (e.g. Mounting Hardware)"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
-            />
-          </div>
-
-          {/* Cabling Spools, Sizes & Lengths */}
-          <div className="bg-slate-950/60 border border-slate-800 p-4 rounded-2xl space-y-3 md:col-span-2">
-            <label className="block text-xs font-bold text-slate-300 uppercase">
-              Cabling Spools, Sizes & Lengths
-            </label>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {/* House Wire */}
-              <div className="bg-slate-900/70 border border-slate-800/80 p-3 rounded-xl space-y-2">
-                <span className="block text-[11px] font-extrabold text-amber-400 uppercase">
-                  1. House Wire (AC)
-                </span>
-                <input
-                  type="text"
-                  value={houseWireSize}
-                  onChange={(e) => setHouseWireSize(e.target.value)}
-                  placeholder="Size (e.g. 4mm²)"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white"
-                />
-                <input
-                  type="text"
-                  value={houseWireLength}
-                  onChange={(e) => setHouseWireLength(e.target.value)}
-                  placeholder="Length in meters (e.g. 30)"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white"
-                />
-              </div>
-
-              {/* Solar Cable */}
-              <div className="bg-slate-900/70 border border-slate-800/80 p-3 rounded-xl space-y-2">
-                <span className="block text-[11px] font-extrabold text-amber-400 uppercase">
-                  2. Solar Cable (DC PV)
-                </span>
-                <input
-                  type="text"
-                  value={solarCableSize}
-                  onChange={(e) => setSolarCableSize(e.target.value)}
-                  placeholder="Size (e.g. 6mm²)"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white"
-                />
-                <input
-                  type="text"
-                  value={solarCableLength}
-                  onChange={(e) => setSolarCableLength(e.target.value)}
-                  placeholder="Length in meters (e.g. 50)"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white"
-                />
-              </div>
-
-              {/* Battery Cable */}
-              <div className="bg-slate-900/70 border border-slate-800/80 p-3 rounded-xl space-y-2">
-                <span className="block text-[11px] font-extrabold text-amber-400 uppercase">
-                  3. Battery Cable
-                </span>
-                <input
-                  type="text"
-                  value={batteryCableSize}
-                  onChange={(e) => setBatteryCableSize(e.target.value)}
-                  placeholder="Size (e.g. 25mm²)"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white"
-                />
-                <input
-                  type="text"
-                  value={batteryCableLength}
-                  onChange={(e) => setBatteryCableLength(e.target.value)}
-                  placeholder="Length in meters (e.g. 4)"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Conduit Run Input */}
-          <div className="bg-slate-950/60 border border-slate-800 p-4 rounded-2xl space-y-3 md:col-span-2">
-            <label className="block text-xs font-bold text-slate-300 uppercase">Conduit Run Kits</label>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <input
-                type="text"
-                value={conduitName}
-                onChange={(e) => setConduitName(e.target.value)}
-                placeholder="e.g. Flexible PVC — 20mm"
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
-              />
-              <input
-                type="text"
-                value={conduitSpecs}
-                onChange={(e) => setConduitSpecs(e.target.value)}
-                placeholder="Technical Specs (e.g. Inspection Box + Bends)"
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
-              />
-            </div>
-          </div>
+          <p className="mt-2 text-xs font-semibold text-slate-600" aria-live="polite">
+            {currentStep === 0 && 'Next: complete the site details, then continue to installation photos.'}
+            {currentStep === 1 && (requiredPhotosCaptured
+              ? `All ${requiredPhotosCount} required photos captured. Continue to BOM review.`
+              : `${remainingRequiredPhotosCount} of ${requiredPhotosCount} required photos remaining. Capture them to continue to BOM review.`)}
+            {currentStep === 2 && (requiredPhotosCaptured
+              ? 'Final step: review the materials and submit this survey to the Tech Lead.'
+              : `Capture the remaining ${remainingRequiredPhotosCount} required photo${remainingRequiredPhotosCount === 1 ? '' : 's'} before submitting.`)}
+          </p>
         </div>
-      </div>
-
-      <button
-        type="submit"
-        disabled={loading || !REQUIRED_SOLAR_PHOTO_CATEGORIES.every((category) => solarPhotos.some((photo) => photo.category === category.title))}
-        className="w-full py-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-2xl shadow-xl shadow-emerald-600/30 transition-all uppercase tracking-wider disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {loading
-          ? 'Submitting Survey, Photos & BOM...'
-          : REQUIRED_SOLAR_PHOTO_CATEGORIES.every((category) => solarPhotos.some((photo) => photo.category === category.title))
-            ? 'Submit Survey, Photos & BOM to Tech Lead'
-            : 'Capture all 3 required site photos to submit'}
-      </button>
+        <div className="ml-auto flex shrink-0 gap-2">
+          {currentStep > 0 && <button type="button" onClick={() => { setError(''); setCurrentStep((step) => Math.max(0, step - 1)); }} className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50">Back</button>}
+          {currentStep < steps.length - 1 ? (
+            <button type="button" onClick={goForward} disabled={currentStep === 1 && !requiredPhotosCaptured} className="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">{currentStep === 0 ? 'Continue to photos' : requiredPhotosCaptured ? 'Continue to BOM review' : `Capture ${remainingRequiredPhotosCount} more photo${remainingRequiredPhotosCount === 1 ? '' : 's'}`}</button>
+          ) : (
+            <button type="button" onClick={() => void handleSubmit()} disabled={loading || !requiredPhotosCaptured} className="rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">{loading ? 'Submitting…' : 'Submit survey to Tech Lead'}</button>
+          )}
+        </div>
+        {error && <p role="alert" className="w-full rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      </footer>
     </form>
   );
 }

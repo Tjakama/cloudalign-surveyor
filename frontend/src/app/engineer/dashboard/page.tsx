@@ -291,8 +291,7 @@ export default function EngineerDashboardPage() {
           task={reportTask}
           onClose={() => setReportTask(null)}
           onSaved={fetchTasks}
-          editorName={engineerProfile.name || 'Engineer'}
-          editorEmail={engineerProfile.email}
+          editorRole="ENGINEER"
         />
       )}
 
