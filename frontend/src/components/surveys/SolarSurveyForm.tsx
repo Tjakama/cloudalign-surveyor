@@ -5,10 +5,20 @@ import SolarSurveyPhotoCapture, { REQUIRED_SOLAR_PHOTO_CATEGORIES } from './Sola
 import type { SolarReportContent, SolarReportPhoto } from './solarSurveyReportUtils';
 
 interface SolarSurveyFormTaskData {
+  siteName?: string;
   clientName?: string;
   location?: string;
   contactPerson?: string;
   contactPhone?: string;
+  surveyData?: {
+    siteName?: string;
+    clientName?: string;
+    location?: string;
+    contactPerson?: string;
+    contactPhone?: string;
+    surveyType?: string;
+    solarReport?: Partial<SolarReportContent>;
+  };
   solarReport?: Partial<SolarReportContent>;
 }
 
@@ -16,12 +26,17 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: { tas
   const [loading, setLoading] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
 
-  // 1. Site & Client Information state (Site Facility Name removed)
-  const [clientName, setClientName] = useState(taskData?.clientName || '');
-  const [coordinates, setCoordinates] = useState(taskData?.location || '');
-  const [contactPerson, setContactPerson] = useState(taskData?.contactPerson || '');
-  const [contactPhone, setContactPhone] = useState(taskData?.contactPhone || '');
-  const [solarPhotos, setSolarPhotos] = useState<SolarReportPhoto[]>(taskData?.solarReport?.photos || []);
+  const assignedSurveyData = taskData?.surveyData;
+  const clientName = taskData?.clientName || assignedSurveyData?.clientName || '';
+  const siteName = taskData?.siteName || assignedSurveyData?.siteName || clientName;
+  const contactPerson = taskData?.contactPerson || assignedSurveyData?.contactPerson || '';
+  const contactPhone = taskData?.contactPhone || assignedSurveyData?.contactPhone || '';
+
+  // 1. GPS is captured by the engineer; client and contact details come from the lead's task.
+  const [coordinates, setCoordinates] = useState(taskData?.location || assignedSurveyData?.location || '');
+  const [solarPhotos, setSolarPhotos] = useState<SolarReportPhoto[]>(
+    taskData?.solarReport?.photos || assignedSurveyData?.solarReport?.photos || [],
+  );
 
   // 2. System & Structural Parameters state
   const [peakLoad, setPeakLoad] = useState('');
@@ -143,13 +158,13 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: { tas
         body: JSON.stringify({
           id: taskId,
           clientName,
-          siteName: clientName, // Fallback siteName to clientName if needed
+          siteName,
           location: coordinates,
           contactPerson,
           contactPhone,
           status: 'PENDING_REVIEW',
           surveyData: {
-            surveyType: 'Solar & Power Audit',
+            surveyType: assignedSurveyData?.surveyType || 'Solar & Power Audit',
             clientName,
             location: coordinates,
             contactPerson,
@@ -159,7 +174,7 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: { tas
             roofingSpec,
             materialsBOM: bomList,
             solarReport: {
-              ...(taskData?.solarReport || {}),
+              ...(taskData?.solarReport || assignedSurveyData?.solarReport || {}),
               photos: solarPhotos,
             },
           },
@@ -182,23 +197,12 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: { tas
         <h2 className="text-2xl font-black text-white">Solar Survey Form</h2>
       </div>
 
-      {/* SECTION 1: Site & Client Information */}
+      {/* SECTION 1: GPS Site Location */}
       <div className="space-y-4">
         <h3 className="text-xs font-extrabold uppercase tracking-wider text-blue-400 border-b border-slate-800 pb-2">
-          1. Site & Client Information
+          1. GPS Site Location
         </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs text-slate-300 mb-1 font-bold">Client / Organization Name</label>
-            <input
-              type="text"
-              required
-              value={clientName}
-              onChange={(e) => setClientName(e.target.value)}
-              placeholder="e.g. Mohale Lodge"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white"
-            />
-          </div>
+        <div className="grid grid-cols-1 gap-4">
           <div>
             <div className="flex justify-between items-center mb-1">
               <label className="text-xs text-slate-300 font-bold">Exact GPS Coordinates / Location</label>
@@ -219,28 +223,6 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: { tas
               placeholder="-29.273723, 27.529160"
               className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white font-mono"
             />
-          </div>
-          <div className="grid grid-cols-2 gap-2 md:col-span-2">
-            <div>
-              <label className="block text-xs text-slate-300 mb-1 font-bold">On-site Contact</label>
-              <input
-                type="text"
-                value={contactPerson}
-                onChange={(e) => setContactPerson(e.target.value)}
-                placeholder="Name"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-300 mb-1 font-bold">Phone Number</label>
-              <input
-                type="text"
-                value={contactPhone}
-                onChange={(e) => setContactPhone(e.target.value)}
-                placeholder="+266 ..."
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white"
-              />
-            </div>
           </div>
         </div>
       </div>

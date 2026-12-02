@@ -188,6 +188,7 @@ export default function EngineerDashboardPage() {
                             onClick={() => {
                               updateTaskStatusInDb(task.id, 'In Progress');
                               setActiveTask({
+                                ...task,
                                 id: task.id,
                                 clientName: task.clientName || survey.clientName || '',
                                 surveyType: survey.surveyType || 'Solar & Power Audit',
@@ -260,6 +261,7 @@ export default function EngineerDashboardPage() {
                 {activeTask.surveyType?.toLowerCase().includes('solar') ? (
                   <SolarSurveyForm
                     taskId={activeTask.id}
+                    taskData={activeTask}
                     onSubmitted={() => {
                       updateTaskStatusInDb(activeTask.id, 'PENDING_REVIEW');
                       setActiveTask(null);
