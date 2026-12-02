@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
 import AssignTaskModal from '@/components/surveys/AssignTaskModal';
 import MaterialListModal from '@/components/surveys/MaterialListModal';
-import SolarMaterialModal from '@/components/surveys/SolarMaterialModal';
+import SolarSurveyReport from '@/components/surveys/SolarSurveyReport';
 
 export default function TechLeadDashboardPage() {
   const [tasks, setTasks] = useState<any[]>([]);
@@ -248,10 +248,13 @@ const validTasks = tasks.filter(
       {/* Inspection Modals */}
       {isModalOpen && selectedTask && (
         selectedTask.surveyType?.toLowerCase().includes('solar') ? (
-          <SolarMaterialModal
+          <SolarSurveyReport
             isOpen={isModalOpen}
             onClose={() => setIsModalOpen(false)}
             task={selectedTask}
+            onSaved={fetchTasks}
+            editorName={techLeadProfile.name}
+            editorEmail={techLeadProfile.email}
           />
         ) : (
           <MaterialListModal

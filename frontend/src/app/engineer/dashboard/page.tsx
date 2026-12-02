@@ -4,11 +4,13 @@ import React, { useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
 import WifiSurveyForm from '@/components/surveys/WifiSurveyForm';
 import SolarSurveyForm from '@/components/surveys/SolarSurveyForm';
+import SolarSurveyReport from '@/components/surveys/SolarSurveyReport';
 
 export default function EngineerDashboardPage() {
   const [tasks, setTasks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTask, setActiveTask] = useState<any | null>(null);
+  const [reportTask, setReportTask] = useState<any | null>(null);
   const [activeNav, setActiveNav] = useState<'active' | 'completed'>('active');
 
   // Logged-in user profile state
@@ -223,6 +225,14 @@ export default function EngineerDashboardPage() {
                             <h2 className="text-lg font-bold text-white">{task.clientName || survey.clientName || task.title}</h2>
                             <p className="text-xs text-slate-400 mt-0.5">📍 {survey.location || task.siteName || 'Maseru, Lesotho'}</p>
                           </div>
+                          {survey.surveyType?.toLowerCase().includes('solar') && (
+                            <button
+                              onClick={() => setReportTask(task)}
+                              className="w-full rounded-xl border border-blue-500/30 bg-blue-600/15 px-4 py-2.5 text-xs font-bold text-blue-300"
+                            >
+                              Open / Edit Solar Survey Report
+                            </button>
+                          )}
                         </div>
                       );
                     })
@@ -272,6 +282,17 @@ export default function EngineerDashboardPage() {
 
         </main>
       </div>
+
+      {reportTask && (
+        <SolarSurveyReport
+          isOpen={Boolean(reportTask)}
+          task={reportTask}
+          onClose={() => setReportTask(null)}
+          onSaved={fetchTasks}
+          editorName={engineerProfile.name || 'Engineer'}
+          editorEmail={engineerProfile.email}
+        />
+      )}
 
     </div>
   );
