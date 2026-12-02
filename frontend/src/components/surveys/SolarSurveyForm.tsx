@@ -1,8 +1,18 @@
 'use client';
 
 import React, { useState } from 'react';
+import SolarSurveyPhotoCapture, { REQUIRED_SOLAR_PHOTO_CATEGORIES } from './SolarSurveyPhotoCapture';
+import type { SolarReportContent, SolarReportPhoto } from './solarSurveyReportUtils';
 
-export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: { taskId: string; taskData?: any; onSubmitted?: () => void }) {
+interface SolarSurveyFormTaskData {
+  clientName?: string;
+  location?: string;
+  contactPerson?: string;
+  contactPhone?: string;
+  solarReport?: Partial<SolarReportContent>;
+}
+
+export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: { taskId: string; taskData?: SolarSurveyFormTaskData; onSubmitted?: () => void }) {
   const [loading, setLoading] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
 
@@ -11,6 +21,7 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: { tas
   const [coordinates, setCoordinates] = useState(taskData?.location || '');
   const [contactPerson, setContactPerson] = useState(taskData?.contactPerson || '');
   const [contactPhone, setContactPhone] = useState(taskData?.contactPhone || '');
+  const [solarPhotos, setSolarPhotos] = useState<SolarReportPhoto[]>(taskData?.solarReport?.photos || []);
 
   // 2. System & Structural Parameters state
   const [peakLoad, setPeakLoad] = useState('');
@@ -147,6 +158,10 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: { tas
             structureArea,
             roofingSpec,
             materialsBOM: bomList,
+            solarReport: {
+              ...(taskData?.solarReport || {}),
+              photos: solarPhotos,
+            },
           },
         }),
       });
@@ -272,10 +287,12 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: { tas
         </div>
       </div>
 
-      {/* SECTION 3: Custom Equipment & Inventory Specification Inputs (BOM) */}
+      <SolarSurveyPhotoCapture photos={solarPhotos} onChange={setSolarPhotos} />
+
+      {/* SECTION 4: Custom Equipment & Inventory Specification Inputs (BOM) */}
       <div className="space-y-4">
         <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-400 border-b border-slate-800 pb-2">
-          3. Equipment & Inventory Specification Inputs (BOM)
+          4. Equipment & Inventory Specification Inputs (BOM)
         </h3>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -482,10 +499,14 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: { tas
 
       <button
         type="submit"
-        disabled={loading}
-        className="w-full py-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-2xl shadow-xl shadow-emerald-600/30 transition-all uppercase tracking-wider"
+        disabled={loading || !REQUIRED_SOLAR_PHOTO_CATEGORIES.every((category) => solarPhotos.some((photo) => photo.category === category.title))}
+        className="w-full py-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-2xl shadow-xl shadow-emerald-600/30 transition-all uppercase tracking-wider disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {loading ? 'Submitting Survey & BOM...' : 'Submit Completed Survey & BOM to Tech Lead'}
+        {loading
+          ? 'Submitting Survey, Photos & BOM...'
+          : REQUIRED_SOLAR_PHOTO_CATEGORIES.every((category) => solarPhotos.some((photo) => photo.category === category.title))
+            ? 'Submit Survey, Photos & BOM to Tech Lead'
+            : 'Capture all 3 required site photos to submit'}
       </button>
     </form>
   );

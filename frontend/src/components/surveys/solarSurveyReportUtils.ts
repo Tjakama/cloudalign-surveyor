@@ -8,6 +8,7 @@ export interface SolarBomItem {
 export interface SolarReportPhoto {
   id: string;
   name: string;
+  category?: string;
   caption: string;
   dataUrl: string;
 }

@@ -4,6 +4,7 @@ import Image from 'next/image';
 import React, { ChangeEvent, useMemo, useState } from 'react';
 import { getSolarReportContent } from './solarSurveyReportUtils';
 import type { SolarBomItem, SolarReportContent, SolarReportPhoto } from './solarSurveyReportUtils';
+import { prepareSolarPhoto } from './solarSurveyPhotoUtils';
 
 interface SolarSurveyTask {
   id: string;
@@ -30,33 +31,6 @@ interface SolarSurveyReportProps {
 }
 
 const MAX_PHOTOS = 4;
-const MAX_PHOTO_BYTES = 600_000;
-
-function resizePhoto(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read this photo.'));
-    reader.onload = () => {
-      image.onerror = () => reject(new Error('This file is not a supported image.'));
-      image.onload = () => {
-        const scale = Math.min(1, 1400 / Math.max(image.width, image.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(image.width * scale);
-        canvas.height = Math.round(image.height * scale);
-        const context = canvas.getContext('2d');
-        if (!context) return reject(new Error('Could not process this photo.'));
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
-        const size = Math.ceil((dataUrl.length * 3) / 4);
-        if (size > MAX_PHOTO_BYTES) return reject(new Error('Each photo must be under 600 KB after resizing.'));
-        resolve(dataUrl);
-      };
-      image.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 export default function SolarSurveyReport({
   isOpen,
@@ -89,12 +63,9 @@ export default function SolarSurveyReport({
       return;
     }
     try {
-      const additions = await Promise.all(files.map(async (file) => ({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        name: file.name,
-        caption: '',
-        dataUrl: await resizePhoto(file),
-      })));
+      const additions = await Promise.all(files.map((file) =>
+        prepareSolarPhoto(file, 'Additional site evidence', ''),
+      ));
       setPhotos((current) => [...current, ...additions]);
       setError('');
     } catch (photoError) {
@@ -176,7 +147,7 @@ export default function SolarSurveyReport({
             <h3 className="text-sm font-extrabold uppercase tracking-wide text-emerald-400">Site Photos</h3>
             {editing && <label className="cursor-pointer rounded-xl border border-slate-700 px-4 py-2 text-xs font-bold text-slate-200">Add photos<input type="file" accept="image/*" multiple onChange={addPhotos} className="hidden" /></label>}
           </div>
-          {photos.length ? <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{photos.map((photo) => <figure key={photo.id} className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950"><div className="relative h-56 w-full"><Image src={photo.dataUrl} alt={photo.caption || photo.name} fill unoptimized className="object-cover" /></div><figcaption className="space-y-2 p-3">{editing ? <><input value={photo.caption} onChange={(event) => setPhotos((current) => current.map((item) => item.id === photo.id ? { ...item, caption: event.target.value } : item))} className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" placeholder="Photo caption" /><button onClick={() => setPhotos((current) => current.filter((item) => item.id !== photo.id))} className="text-xs font-bold text-red-300">Remove photo</button></> : <p className="text-xs text-slate-300">{photo.caption || photo.name}</p>}</figcaption></figure>)}</div> : <p className="rounded-2xl border border-dashed border-slate-800 p-5 text-sm text-slate-500">No site photos have been added.</p>}
+          {photos.length ? <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{photos.map((photo) => <figure key={photo.id} className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950"><div className="relative h-56 w-full"><Image src={photo.dataUrl} alt={photo.caption || photo.category || photo.name} fill unoptimized className="object-cover" /></div><figcaption className="space-y-2 p-3">{photo.category && <p className="text-[10px] font-extrabold uppercase tracking-wide text-emerald-300">{photo.category}</p>}{editing ? <><input value={photo.caption} onChange={(event) => setPhotos((current) => current.map((item) => item.id === photo.id ? { ...item, caption: event.target.value } : item))} className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" placeholder="Photo caption" /><button onClick={() => setPhotos((current) => current.filter((item) => item.id !== photo.id))} className="text-xs font-bold text-red-300">Remove photo</button></> : <p className="text-xs text-slate-300">{photo.caption || photo.name}</p>}</figcaption></figure>)}</div> : <p className="rounded-2xl border border-dashed border-slate-800 p-5 text-sm text-slate-500">No site photos have been added.</p>}
         </section>
 
         <section className="space-y-3">
