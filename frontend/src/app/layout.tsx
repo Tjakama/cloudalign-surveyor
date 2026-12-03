@@ -16,11 +16,28 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "CloudAlign Surveyor Platform",
   description: "Enterprise Solar and Telecommunications Site Inspection Platform",
+  applicationName: "CloudAlign Surveyor",
+  manifest: "/manifest.json",
+  icons: {
+    icon: [
+      { url: "/icons/app-icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/app-icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "CloudAlign",
+  },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#ffffff",
+  colorScheme: "light",
 };
 
 export default function RootLayout({
@@ -30,9 +47,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-[#070A11] text-slate-100`}
-      >
+      <body className={`${geistSans.variable} ${geistMono.variable} antialiased bg-white text-slate-900`}>
         <AuthProvider>{children}</AuthProvider>
       </body>
     </html>

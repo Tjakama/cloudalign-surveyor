@@ -11,10 +11,29 @@ body {
   color: #0f172a;
 }
 
+html {
+  min-height: 100dvh;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
 input,
 select,
 textarea {
   color-scheme: light;
+}
+
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 /* The product uses dark-surface Tailwind classes in several older screens.

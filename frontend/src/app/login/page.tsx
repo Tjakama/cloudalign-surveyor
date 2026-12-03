@@ -42,8 +42,8 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6">
+    <main className="flex min-h-[100dvh] items-center justify-center bg-white px-4 py-6 text-slate-900 sm:px-6">
+      <div className="w-full max-w-md space-y-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-xl sm:p-8">
         
         {/* Logo & Header */}
         <div className="text-center space-y-3">
@@ -56,7 +56,7 @@ export default function LoginPage() {
               priority
             />
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Cloudalign Surveyor</h1>
+          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">CloudAlign Surveyor</h1>
         </div>
 
         {/* Error Alert */}
@@ -108,6 +108,6 @@ export default function LoginPage() {
         </form>
 
       </div>
-    </div>
+    </main>
   );
 }

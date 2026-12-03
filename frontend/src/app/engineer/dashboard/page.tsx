@@ -86,6 +86,25 @@ export default function EngineerDashboardPage() {
         />
       </div>
 
+      <nav aria-label="Engineer task sections" className="grid grid-cols-2 gap-2 px-4 pt-3 lg:hidden">
+        <button
+          type="button"
+          aria-current={activeNav === 'active' ? 'page' : undefined}
+          onClick={() => { setActiveNav('active'); setActiveTask(null); }}
+          className={`rounded-xl border px-3 py-3 text-xs font-bold ${activeNav === 'active' ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-600'}`}
+        >
+          Active tasks <span className="ml-1 rounded-full bg-blue-600 px-2 py-0.5 text-white">{assignedTasks.length}</span>
+        </button>
+        <button
+          type="button"
+          aria-current={activeNav === 'completed' ? 'page' : undefined}
+          onClick={() => { setActiveNav('completed'); setActiveTask(null); }}
+          className={`rounded-xl border px-3 py-3 text-xs font-bold ${activeNav === 'completed' ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-600'}`}
+        >
+          Completed history <span className="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-slate-700">{completedTasks.length}</span>
+        </button>
+      </nav>
+
       <div className="flex flex-1">
         
         {/* Left Sidebar */}
@@ -131,13 +150,13 @@ export default function EngineerDashboardPage() {
         </aside>
 
         {/* Main Workspace */}
-        <main className="flex-1 p-6 md:p-8 space-y-6 bg-slate-950/40 overflow-y-auto">
+        <main className="min-w-0 flex-1 space-y-6 overflow-y-auto bg-slate-950/40 p-4 sm:p-6 md:p-8">
           
           {loading ? (
             <div className="text-center py-20 text-xs text-slate-400">Syncing tasks from Supabase database...</div>
           ) : !activeTask ? (
             <div className="space-y-6 max-w-6xl mx-auto">
-              <div className="bg-[#0B0F19] border border-slate-800/80 rounded-3xl p-6 shadow-xl flex justify-between items-center">
+                <div className="flex flex-col items-start justify-between gap-4 rounded-3xl border border-slate-800/80 bg-[#0B0F19] p-4 shadow-xl sm:flex-row sm:items-center sm:p-6">
                 <div>
                   <span className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold rounded-full uppercase tracking-wider">
                     Field Execution Workspace
@@ -157,11 +176,11 @@ export default function EngineerDashboardPage() {
                     <p className="text-xs text-slate-500">Tasks dispatched from Tech Lead will appear here instantly.</p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2">
                     {assignedTasks.map((task) => {
                       const survey = task.surveyData || {};
                       return (
-                        <div key={task.id} className="bg-[#0B0F19] border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6 flex flex-col justify-between">
+                        <div key={task.id} className="flex flex-col justify-between space-y-5 rounded-3xl border border-slate-800/80 bg-[#0B0F19] p-4 shadow-xl sm:space-y-6 sm:p-6">
                           <div className="space-y-4">
                             <div className="flex justify-between items-center">
                               <span className="px-3 py-1 rounded-full text-[10px] font-extrabold uppercase bg-slate-900 text-slate-300 border border-slate-800">
@@ -243,21 +262,21 @@ export default function EngineerDashboardPage() {
             </div>
           ) : (
             /* Active Form Workspace View */
-            <div className="space-y-4 max-w-5xl mx-auto">
-              <div className="flex justify-between items-center bg-[#0B0F19] border border-slate-800 px-6 py-4 rounded-2xl shadow-xl">
+                <div className="mx-auto max-w-5xl space-y-4">
+              <div className="flex flex-col items-stretch justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0B0F19] px-4 py-4 shadow-xl sm:flex-row sm:items-center sm:px-6">
                 <div>
                   <p className="text-[10px] uppercase font-bold text-slate-400">Active Task Workspace</p>
                   <h3 className="text-base font-bold text-white">{activeTask.clientName} — <span className="text-blue-400">{activeTask.surveyType}</span></h3>
                 </div>
                 <button
                   onClick={() => setActiveTask(null)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 rounded-xl border border-slate-700"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-bold text-slate-200 hover:bg-slate-700 sm:w-auto"
                 >
                   ← Back to Task List
                 </button>
               </div>
 
-              <div className="bg-[#0B0F19] border border-slate-800 p-8 rounded-3xl shadow-xl">
+              <div className="rounded-3xl border border-slate-800 bg-[#0B0F19] p-3 shadow-xl sm:p-5 md:p-8">
                 {activeTask.surveyType?.toLowerCase().includes('solar') ? (
                   <SolarSurveyForm
                     taskId={activeTask.id}

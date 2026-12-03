@@ -102,40 +102,40 @@ const validTasks = tasks.filter(
         </aside>
 
         {/* Main Workspace */}
-        <main className="flex-1 p-6 md:p-8 space-y-8 max-w-7xl">
-          <div className="bg-[#0B0F19] rounded-3xl p-6 shadow-xl space-y-1">
-            <h1 className="text-2xl font-black text-white">Operations & Resource Management</h1>
+        <main className="min-w-0 flex-1 space-y-6 overflow-x-hidden p-4 sm:space-y-8 sm:p-6 md:p-8">
+          <div className="space-y-1 rounded-3xl bg-[#0B0F19] p-4 shadow-xl sm:p-6">
+            <h1 className="text-xl font-black text-white sm:text-2xl">Operations & Resource Management</h1>
             <p className="text-xs text-slate-400">
               Assign survey tasks to engineers, review ground reports, and verify technical material checklists.
             </p>
           </div>
 
           {/* Metric Summary Cards */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-[#0B0F19] rounded-2xl p-5 shadow-lg space-y-1">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
+            <div className="space-y-1 rounded-2xl bg-[#0B0F19] p-3 shadow-lg sm:p-5">
               <p className="text-xs font-bold text-slate-400">Tech Opportunities</p>
-              <p className="text-3xl font-black text-white">{totalOps}</p>
+              <p className="text-2xl font-black text-white sm:text-3xl">{totalOps}</p>
               <p className="text-[10px] text-slate-500 font-medium">Active Site Pipeline</p>
             </div>
-            <div className="bg-[#0B0F19] rounded-2xl p-5 shadow-lg space-y-1">
+            <div className="space-y-1 rounded-2xl bg-[#0B0F19] p-3 shadow-lg sm:p-5">
               <p className="text-xs font-bold text-slate-400">Surveys In Field</p>
-              <p className="text-3xl font-black text-amber-400">{inField}</p>
+              <p className="text-2xl font-black text-amber-400 sm:text-3xl">{inField}</p>
               <p className="text-[10px] text-slate-500 font-medium">Active Site Inspections</p>
             </div>
-            <div className="bg-[#0B0F19] rounded-2xl p-5 shadow-lg space-y-1">
+            <div className="space-y-1 rounded-2xl bg-[#0B0F19] p-3 shadow-lg sm:p-5">
               <p className="text-xs font-bold text-slate-400">Pending Reviews</p>
-              <p className="text-3xl font-black text-purple-400">{pendingReviews}</p>
+              <p className="text-2xl font-black text-purple-400 sm:text-3xl">{pendingReviews}</p>
               <p className="text-[10px] text-slate-500 font-medium">Technical Sign-offs</p>
             </div>
-            <div className="bg-[#0B0F19] rounded-2xl p-5 shadow-lg space-y-1">
+            <div className="space-y-1 rounded-2xl bg-[#0B0F19] p-3 shadow-lg sm:p-5">
               <p className="text-xs font-bold text-slate-400">Ready for Sales</p>
-              <p className="text-3xl font-black text-emerald-400">{readyForSales}</p>
+              <p className="text-2xl font-black text-emerald-400 sm:text-3xl">{readyForSales}</p>
               <p className="text-[10px] text-slate-500 font-medium">Proposals Cleared</p>
             </div>
           </div>
 
           {/* Action Row */}
-          <div className="flex justify-between items-end border-b border-slate-800/60 pb-4">
+          <div className="flex flex-col items-stretch justify-between gap-4 border-b border-slate-800/60 pb-4 sm:flex-row sm:items-end">
             <div>
               <h2 className="text-xl font-black text-white">Assigned Tasks & Status</h2>
               <p className="text-xs text-slate-400 mt-0.5">
@@ -145,7 +145,7 @@ const validTasks = tasks.filter(
             <button
               type="button"
               onClick={() => setIsAssignModalOpen(true)}
-              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-lg transition-all flex items-center space-x-2"
+              className="flex w-full items-center justify-center space-x-2 rounded-xl bg-blue-600 px-4 py-3 text-xs font-bold text-white shadow-lg transition-all hover:bg-blue-500 sm:w-auto sm:py-2.5"
             >
               <span>+</span>
               <span>Assign New Survey Task</span>
@@ -163,16 +163,16 @@ const validTasks = tasks.filter(
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 sm:gap-6">
               {tasks.map((task) => {
                 const survey = task.surveyData || {};
                 return (
                   <div
                     key={task.id}
-                    className="bg-[#0B0F19] border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-5 flex flex-col justify-between"
+                    className="flex flex-col justify-between space-y-5 rounded-3xl border border-slate-800/80 bg-[#0B0F19] p-4 shadow-xl sm:p-6"
                   >
                     <div className="space-y-4">
-                      <div className="flex justify-between items-center">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="px-3 py-1 rounded-full text-[10px] font-extrabold uppercase bg-slate-900 text-slate-300 border border-slate-800">
                           {survey.surveyType || 'Solar & Power Audit'}
                         </span>
