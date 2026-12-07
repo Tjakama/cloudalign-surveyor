@@ -59,6 +59,9 @@ export default function LeadDashboardLayout({
     e.preventDefault();
     addTask({
       ...formData,
+      id: crypto.randomUUID(),
+      title: `${formData.surveyType} - ${formData.clientName}`,
+      status: 'Assigned',
       assignedDepartment: userRole.includes('R&D') ? 'Research & Development' : 'Technology Operations',
     });
     setIsAssignModalOpen(false);

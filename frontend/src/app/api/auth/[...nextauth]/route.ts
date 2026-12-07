@@ -1,7 +1,7 @@
 import NextAuth from "next-auth";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
 
-const handler = NextAuth({
+const { handlers } = NextAuth({
   secret: process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET || "development-secret-key-change-in-production",
   providers: [
     MicrosoftEntraID({
@@ -12,4 +12,4 @@ const handler = NextAuth({
   ],
 });
 
-export { handler as GET, handler as POST };
+export const { GET, POST } = handlers;

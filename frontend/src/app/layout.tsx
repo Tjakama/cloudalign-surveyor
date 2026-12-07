@@ -17,6 +17,9 @@ export const metadata: Metadata = {
   title: "CloudAlign Surveyor Platform",
   description: "Enterprise Solar and Telecommunications Site Inspection Platform",
   applicationName: "CloudAlign Surveyor",
+  other: process.env.VERCEL_GIT_COMMIT_SHA
+    ? { "cloudalign-release": process.env.VERCEL_GIT_COMMIT_SHA }
+    : {},
   manifest: "/manifest.json",
   icons: {
     icon: [

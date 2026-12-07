@@ -5,9 +5,6 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
-  typescript: {
-    ignoreBuildErrors: true, // Bypasses strict type-checking so production builds succeed
-  },
   devIndicators: false,
 };
 

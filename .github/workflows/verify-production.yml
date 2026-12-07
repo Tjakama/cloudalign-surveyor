@@ -1,0 +1,29 @@
+name: Verify production release
+
+on:
+  push:
+    branches: [main]
+    paths: ['frontend/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-production
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify Vercel production commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check production HTML
+        run: node frontend/scripts/check-deployment.mjs https://cloudalign-surveyor.vercel.app "$GITHUB_SHA" 600

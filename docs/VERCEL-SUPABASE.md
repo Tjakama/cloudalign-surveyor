@@ -22,3 +22,13 @@ The team page now displays API errors instead of showing a misleading empty tabl
 - A missing `User` table means the Prisma schema has not been applied to that Supabase database. This repository does not contain Prisma migration files, so inspect the existing Supabase schema before applying any schema changes.
 
 The Vercel project's **Root Directory** should be `frontend`, where the Next.js `package.json` and Prisma schema are located.
+
+## Verify the production release
+
+Enable **Automatically expose System Environment Variables** in the Vercel project’s environment settings so the Next.js build can include `VERCEL_GIT_COMMIT_SHA` in its rendered pages. When a frontend change lands on `main`, the GitHub **Verify production release** workflow checks the public login page for that commit and waits up to ten minutes for Vercel to serve it.
+
+Run the same check from the repository root with the full commit SHA you expect to be live:
+
+```sh
+node frontend/scripts/check-deployment.mjs https://cloudalign-surveyor.vercel.app <commit-sha>
+```

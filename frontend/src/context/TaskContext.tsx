@@ -6,19 +6,28 @@ export interface SurveyTask {
   id: string;
   title: string;
   status: string;
-  // Add your fields here
+}
+
+interface AssignedSurveyTask extends SurveyTask {
+  clientName: string;
+  surveyType: string;
+  location: string;
+  contactPerson: string;
+  contactPhone: string;
+  assignedEngineer: string;
+  assignedDepartment: string;
 }
 
 interface TaskContextType {
-  tasks: SurveyTask[];
-  addTask: (task: SurveyTask) => void;
+  tasks: AssignedSurveyTask[];
+  addTask: (task: AssignedSurveyTask) => void;
 }
 
 const TaskContext = createContext<TaskContextType | undefined>(undefined);
 
 export function TaskProvider({ children }: { children: ReactNode }) {
-  const [tasks, setTasks] = useState<SurveyTask[]>([]);
-  const addTask = (task: SurveyTask) => setTasks((prev) => [...prev, task]);
+  const [tasks, setTasks] = useState<AssignedSurveyTask[]>([]);
+  const addTask = (task: AssignedSurveyTask) => setTasks((prev) => [...prev, task]);
 
   return (
     <TaskContext.Provider value={{ tasks, addTask }}>
