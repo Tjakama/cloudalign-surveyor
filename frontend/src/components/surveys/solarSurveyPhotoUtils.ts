@@ -1,6 +1,6 @@
 import type { SolarReportPhoto } from './solarSurveyReportUtils';
 
-const MAX_PHOTO_BYTES = 650_000;
+const MAX_PHOTO_BYTES = 450_000;
 const MAX_DIMENSION = 1400;
 const inlinePhotoMigrations = new Map<string, Promise<SolarReportPhoto>>();
 
@@ -75,7 +75,9 @@ export async function migrateInlineSolarPhotos(taskId: string, photos: SolarRepo
         return { ...stored, id: photo.id };
       })();
       inlinePhotoMigrations.set(key, migration);
-      migration.catch(() => inlinePhotoMigrations.delete(key));
+      void migration.then((stored) => {
+        if (!stored.storagePath) inlinePhotoMigrations.delete(key);
+      }, () => inlinePhotoMigrations.delete(key));
     }
     migrated.push(await migration);
   }

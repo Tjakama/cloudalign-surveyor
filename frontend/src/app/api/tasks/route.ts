@@ -1,15 +1,39 @@
 import { NextResponse } from 'next/server';
-import { PrismaClient } from '@prisma/client';
-import { getSurveyTaskAccess } from '@/lib/server/taskAccess';
+import { PrismaClient, type Task } from '@prisma/client';
+import { canAccessSurveyPhotos, getSurveyTaskAccess, readSurveyActor, type SurveyActor } from '@/lib/server/taskAccess';
 import { deleteSolarPhotos } from '@/lib/server/supabaseStorage';
 
 const prisma = new PrismaClient();
+
+function taskForResponse(task: Task, actor: SurveyActor | null) {
+  const surveyData = task.surveyData;
+  if (!surveyData || typeof surveyData !== 'object' || Array.isArray(surveyData)) return task;
+  if (canAccessSurveyPhotos(actor, surveyData, task.surveyor)) return task;
+
+  const visibleSurveyData = { ...surveyData };
+  for (const key of ['solarDraft', 'solarReport']) {
+    const section = visibleSurveyData[key];
+    if (!section || typeof section !== 'object' || Array.isArray(section) || !Array.isArray(section.photos)) continue;
+    visibleSurveyData[key] = {
+      ...section,
+      photos: section.photos.flatMap((photo) => {
+        if (!photo || typeof photo !== 'object' || Array.isArray(photo)) return [];
+        const { dataUrl, ...metadata } = photo;
+        return dataUrl && !metadata.storagePath ? [] : [metadata];
+      }),
+    };
+  }
+  return { ...task, surveyData: visibleSurveyData };
+}
+
+const privateTaskResponse = { headers: { 'Cache-Control': 'private, no-store' } };
 
 // GET: Fetch all tasks or a specific task
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const taskId = searchParams.get('id');
+    const actor = await readSurveyActor(request);
 
     if (taskId) {
       const task = await prisma.task.findUnique({
@@ -18,14 +42,14 @@ export async function GET(request: Request) {
       if (!task) {
         return NextResponse.json({ success: false, error: 'Task not found' }, { status: 404 });
       }
-      return NextResponse.json({ success: true, task });
+      return NextResponse.json({ success: true, task: taskForResponse(task, actor) }, privateTaskResponse);
     }
 
     const tasks = await prisma.task.findMany({
       orderBy: { updatedAt: 'desc' },
     });
 
-    return NextResponse.json({ success: true, tasks });
+    return NextResponse.json({ success: true, tasks: tasks.map((task) => taskForResponse(task, actor)) }, privateTaskResponse);
   } catch (error: any) {
     console.error('Failed to fetch tasks:', error);
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -110,6 +134,12 @@ export async function PATCH(request: Request) {
     const currentReport = currentSurveyData.solarReport && typeof currentSurveyData.solarReport === 'object'
       ? currentSurveyData.solarReport as Record<string, any>
       : {};
+    const changesAssignment = ['assignedEngineerId', 'assignedEngineerEmail', 'assignedEngineerName'].some((field) =>
+      Object.prototype.hasOwnProperty.call(surveyData || {}, field) && surveyData[field] !== currentSurveyData[field],
+    );
+    if (changesAssignment && (await readSurveyActor(request))?.role !== 'TECH_LEAD') {
+      return NextResponse.json({ success: false, error: 'Only a Tech Lead can change the survey assignment.' }, { status: 403 });
+    }
     const hasReportUpdate = Boolean(surveyData && Object.prototype.hasOwnProperty.call(surveyData, 'solarReport'));
     const hasDraftUpdate = Boolean(surveyData && Object.prototype.hasOwnProperty.call(surveyData, 'solarDraft'));
     const access = hasReportUpdate || hasDraftUpdate ? await getSurveyTaskAccess(request, id) : null;
@@ -204,7 +234,8 @@ export async function PATCH(request: Request) {
       catch (cleanupError) { console.error('Could not remove detached solar photos from storage:', cleanupError); }
     }
 
-    return NextResponse.json({ success: true, task: updatedTask });
+    const actor = access && !('error' in access) ? access.actor : null;
+    return NextResponse.json({ success: true, task: updatedTask && taskForResponse(updatedTask, actor) }, privateTaskResponse);
   } catch (error: any) {
     console.error('Failed to update task via PATCH:', error);
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

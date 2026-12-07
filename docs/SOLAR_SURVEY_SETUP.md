@@ -2,7 +2,7 @@
 
 ## Supabase photo storage
 
-The app stores new Solar survey images in a private Supabase Storage bucket. It does not put new image data inside the task JSON.
+When configured, the app stores new Solar survey images in a private Supabase Storage bucket. If storage settings are missing, resized photos are saved with the survey in the existing task database. The task API includes inline photos only for the assigned engineer and Tech Leads.
 
 1. In the Supabase project used by this app, open **Storage** and create a **private** bucket named `solar-survey-photos`.
 2. Add the following server-side variables to `frontend/.env.local` for local testing and to the Vercel project for preview and production deployments:
@@ -16,7 +16,7 @@ The app stores new Solar survey images in a private Supabase Storage bucket. It 
 
 Keep `SUPABASE_SERVICE_ROLE_KEY` server-only. Do not add a `NEXT_PUBLIC_` prefix or commit the actual key. The API checks the signed session and task assignment before uploading or creating a short-lived photo link.
 
-Existing reports with inline `data:` photos remain readable. Engineers can save drafts with existing inline photos even when storage is unavailable. Submitting the survey uploads those photos and replaces their inline data with Storage paths.
+Existing reports with inline `data:` photos remain readable. Submitting or editing a report moves inline photos to Storage when the server is configured.
 
 ## Survey review flow
 

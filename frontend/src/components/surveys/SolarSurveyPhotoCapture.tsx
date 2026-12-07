@@ -123,7 +123,7 @@ export default function SolarSurveyPhotoCapture({ taskId, photos, onChange, prev
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
         <p className="text-xs text-slate-700">{photos.filter((photo) => REQUIRED_SOLAR_PHOTO_CATEGORIES.some((category) => category.title === photo.category)).length} of {REQUIRED_SOLAR_PHOTO_CATEGORIES.length} required photos captured</p>
-        <p className="text-[10px] text-slate-500">{previewOnly ? 'Preview photos stay on this page and are not uploaded.' : 'Photos are resized and stored separately from report data.'}</p>
+        <p className="text-[10px] text-slate-500">{previewOnly ? 'Preview photos stay on this page and are not uploaded.' : 'Photos are resized and saved with the survey.'}</p>
       </div>
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     </section>
