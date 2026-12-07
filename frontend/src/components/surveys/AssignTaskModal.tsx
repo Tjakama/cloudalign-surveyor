@@ -5,11 +5,15 @@ import React, { useState, useEffect } from 'react';
 interface User {
   id: string;
   name: string;
-  email: string;
-  role: string;
 }
 
-export default function AssignTaskModal({ isOpen, onClose, onTaskDispatched }: any) {
+interface AssignTaskModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onTaskDispatched?: () => void;
+}
+
+export default function AssignTaskModal({ isOpen, onClose, onTaskDispatched }: AssignTaskModalProps) {
   const [engineers, setEngineers] = useState<User[]>([]);
   const [selectedEngineerId, setSelectedEngineerId] = useState('');
   const [clientName, setClientName] = useState('');
@@ -19,38 +23,38 @@ export default function AssignTaskModal({ isOpen, onClose, onTaskDispatched }: a
   const [contactPhone, setContactPhone] = useState('');
   const [surveyType, setSurveyType] = useState('Solar & Power Audit');
   const [loading, setLoading] = useState(false);
+  const [engineersError, setEngineersError] = useState('');
+  const [dispatchError, setDispatchError] = useState('');
 
   // Fetch users dynamically from the database on component mount
   useEffect(() => {
-    async function fetchEngineers() {
-      try {
-        const res = await fetch('/api/admin/users');
-        const data = await res.json();
-        if (data.success) {
-          // Filter to ENGINEERS if required, or keep all team members
-          const fieldEngineers = data.users.filter(
-            (u: User) => u.role === 'ENGINEER' || u.role === 'TECH_LEAD'
-          );
-          setEngineers(fieldEngineers.length > 0 ? fieldEngineers : data.users);
-          if (data.users.length > 0) {
-            setSelectedEngineerId(data.users[0].id);
-          }
+    if (!isOpen) return;
+    const controller = new AbortController();
+    void fetch('/api/tasks/engineers', { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || 'Could not load field engineers.');
+        if (controller.signal.aborted) return;
+        const list = data.engineers as User[];
+        setEngineers(list);
+        setSelectedEngineerId(list[0]?.id || '');
+        setEngineersError(list.length ? '' : 'No field engineers are available.');
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setEngineers([]);
+          setSelectedEngineerId('');
+          setEngineersError(error instanceof Error ? error.message : 'Could not load field engineers.');
         }
-      } catch (err) {
-        console.error('Failed to load engineers from database:', err);
-      }
-    }
-
-    if (isOpen) {
-      fetchEngineers();
-    }
+      });
+    return () => controller.abort();
   }, [isOpen]);
 
   const handleDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedEngineerId || loading) return;
     setLoading(true);
-
-    const selectedEngineer = engineers.find((e) => e.id === selectedEngineerId);
+    setDispatchError('');
 
     const payload = {
       clientName,
@@ -59,9 +63,7 @@ export default function AssignTaskModal({ isOpen, onClose, onTaskDispatched }: a
       contactPerson,
       contactPhone,
       surveyType,
-      assignedEngineerId: selectedEngineer?.id,
-      assignedEngineerName: selectedEngineer?.name,
-      assignedEngineerEmail: selectedEngineer?.email,
+      assignedEngineerId: selectedEngineerId,
       status: 'Assigned',
     };
 
@@ -73,18 +75,14 @@ export default function AssignTaskModal({ isOpen, onClose, onTaskDispatched }: a
       });
 
       const data = await res.json();
-     if (res.ok && data.success) {
-        if (typeof onTaskDispatched === 'function') {
-          onTaskDispatched();
-        }
-        if (typeof onClose === 'function') {
-          onClose();
-        }
+      if (res.ok && data.success) {
+        onTaskDispatched?.();
+        onClose();
       } else {
-        alert(data.error || 'Failed to dispatch task');
+        setDispatchError(data.error || 'Failed to dispatch task.');
       }
-    } catch (err: any) {
-      alert('Error dispatching task: ' + err.message);
+    } catch (err) {
+      setDispatchError(err instanceof Error ? err.message : 'Failed to dispatch task.');
     } finally {
       setLoading(false);
     }
@@ -181,20 +179,26 @@ export default function AssignTaskModal({ isOpen, onClose, onTaskDispatched }: a
 
           {/* Dynamic Assigned Field Engineer Select Dropdown */}
           <div>
-            <label className="block text-xs font-bold text-slate-300 mb-1">Assigned Field Engineer</label>
+            <label htmlFor="assigned-field-engineer" className="block text-xs font-bold text-slate-300 mb-1">Assigned Field Engineer</label>
             <select
+              id="assigned-field-engineer"
+              required
+              disabled={!engineers.length}
               value={selectedEngineerId}
               onChange={(e) => setSelectedEngineerId(e.target.value)}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-xs text-white"
             >
+              {!engineers.length && <option value="">{engineersError ? 'No engineers available' : 'Loading engineers…'}</option>}
               {engineers.map((eng) => (
                 <option key={eng.id} value={eng.id}>
-                  {eng.name} ({eng.email})
+                  {eng.name}
                 </option>
               ))}
             </select>
+            {engineersError && <p role="alert" className="mt-2 text-xs text-red-700">{engineersError}</p>}
           </div>
 
+          {dispatchError && <p role="alert" className="text-xs text-red-700">{dispatchError}</p>}
           {/* Action Buttons */}
           <div className="flex justify-end space-x-3 pt-4">
             <button
@@ -206,7 +210,7 @@ export default function AssignTaskModal({ isOpen, onClose, onTaskDispatched }: a
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !selectedEngineerId}
               className="px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-blue-600/30"
             >
               {loading ? 'Dispatching...' : 'Dispatch Task'}

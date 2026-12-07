@@ -79,19 +79,26 @@ export async function POST(request: Request) {
       contactPerson, 
       contactPhone, 
       surveyType, 
-      surveyor, 
       assignedEngineerId,
-      assignedEngineerName,
-      assignedEngineerEmail,
       status 
     } = body;
+
+    const engineer = typeof assignedEngineerId === 'string' && assignedEngineerId.trim()
+      ? await prisma.user.findFirst({
+          where: { id: assignedEngineerId, role: { equals: 'ENGINEER', mode: 'insensitive' } },
+          select: { id: true, name: true, email: true },
+        })
+      : null;
+    if (!engineer) {
+      return NextResponse.json({ success: false, error: 'Select a field engineer to assign this survey.' }, { status: 400 });
+    }
 
     const newTask = await prisma.task.create({
       data: {
         title: title || `${surveyType || 'Survey'} - ${clientName || 'Site'}`,
         clientName: clientName || '',
         siteName: siteName || clientName || '',
-        surveyor: assignedEngineerName || surveyor || '',
+        surveyor: engineer.name,
         status: status || 'PENDING_REVIEW',
         surveyData: {
           clientName,
@@ -100,9 +107,9 @@ export async function POST(request: Request) {
           contactPerson,
           contactPhone,
           surveyType: surveyType || 'Solar & Power Audit',
-          assignedEngineerId: assignedEngineerId || undefined,
-          assignedEngineerName: assignedEngineerName || undefined,
-          assignedEngineerEmail: assignedEngineerEmail || undefined,
+          assignedEngineerId: engineer.id,
+          assignedEngineerName: engineer.name,
+          assignedEngineerEmail: engineer.email,
           materialsBOM: [],
         },
       },

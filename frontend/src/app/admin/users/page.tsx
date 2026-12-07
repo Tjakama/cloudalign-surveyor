@@ -43,6 +43,7 @@ export default function AdminUsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [entraObjectId, setEntraObjectId] = useState('');
   const [role, setRole] = useState('');
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
@@ -83,6 +84,7 @@ export default function AdminUsersPage() {
     setFeedback(null);
     setName('');
     setEmail('');
+    setEntraObjectId('');
     setRole(next === 'create' ? '' : next.role);
     setDrawer(next);
     dialogRef.current?.showModal();
@@ -113,7 +115,7 @@ export default function AdminUsersPage() {
       await requestUsers('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: fullName, email: email.trim(), role }),
+        body: JSON.stringify({ name: fullName, email: email.trim(), role, entraObjectId: entraObjectId.trim() }),
       });
       dialogRef.current?.close();
       await fetchUsers();
@@ -122,7 +124,7 @@ export default function AdminUsersPage() {
 
   const deleteUser = (user: AdminUser) => {
     if (!window.confirm(`Delete ${user.name} from the team?`)) return;
-    const params = new URLSearchParams({ id: user.id, email: user.email });
+    const params = new URLSearchParams({ id: user.id });
     void runAction(user.id, async () => {
       await requestUsers(`/api/admin/users?${params}`, { method: 'DELETE' });
       await fetchUsers();
@@ -160,7 +162,7 @@ export default function AdminUsersPage() {
               <Image src="/images/log.png" alt="" fill sizes="32px" className="object-contain" />
             </span>
           </span>
-          <span className="truncate text-lg font-bold tracking-tight lg:text-2xl">CloudAlign</span>
+          <span className="truncate text-lg font-bold tracking-tight lg:text-2xl">cloudalign</span>
         </div>
         <nav aria-label="Admin" className="hidden lg:mt-10 lg:block">
           <a href="/admin/users" aria-current="page" className="flex min-h-12 items-center gap-3 rounded-xl bg-[#1254da] px-4 font-semibold text-[#f8fafc] focus-visible:outline-2 focus-visible:outline-offset-2">
@@ -318,6 +320,11 @@ export default function AdminUsersPage() {
                 <label className="block space-y-2 text-sm font-semibold sm:text-base">
                   <span>Work email</span>
                   <input type="email" name="email" autoComplete="off" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Enter work email" className={controlClass} />
+                </label>
+                <label className="block space-y-2 text-sm font-semibold sm:text-base">
+                  <span>Microsoft Entra object ID</span>
+                  <input type="text" name="entraObjectId" autoComplete="off" value={entraObjectId} onChange={(event) => setEntraObjectId(event.target.value)} className={controlClass} />
+                  <span className="block text-xs font-normal text-slate-600">Optional for test users. Required for Microsoft sign-in.</span>
                 </label>
               </>
             ) : drawer && (

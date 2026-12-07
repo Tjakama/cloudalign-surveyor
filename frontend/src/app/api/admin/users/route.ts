@@ -1,126 +1,74 @@
-import { NextResponse } from "next/server";
-import { PrismaClient } from "@prisma/client";
+import { NextResponse } from 'next/server';
+import { prisma } from '@/lib/server/prisma';
+import { privateResponse, rejectUnlessRole } from '@/lib/server/requireRole';
 
-export const dynamic = 'force-dynamic';
+const publicUser = { id: true, name: true, email: true, role: true } as const;
+const roles = new Set(['ENGINEER', 'TECH_LEAD', 'SALES', 'ADMIN']);
 
-const globalForPrisma = global as unknown as { prisma: PrismaClient };
-const prisma = globalForPrisma.prisma || new PrismaClient();
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+function invalid(error: string) {
+  return NextResponse.json({ success: false, error }, { ...privateResponse, status: 400 });
+}
 
-export async function GET() {
+async function adminAction(request: Request, action: () => Promise<NextResponse>) {
   try {
-    if (!process.env.DATABASE_URL) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "DATABASE_URL is not configured for this deployment. Add the Supabase connection string in Vercel project settings, then redeploy.",
-        },
-        { status: 503 }
-      );
+    const rejection = await rejectUnlessRole(request, 'ADMIN');
+    return rejection || await action();
+  } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+    if (code === 'P2002') {
+      return NextResponse.json({ success: false, error: 'That email or Microsoft Entra object ID is already in use.' }, { ...privateResponse, status: 409 });
     }
-
-    const users = await prisma.user.findMany({
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-      },
-      orderBy: { name: "asc" },
-    });
-
-    return NextResponse.json({ success: true, users });
-  } catch (error: any) {
-    console.error("GET users error:", error);
-    return NextResponse.json({ success: false, error: error.message || "Failed to fetch users" }, { status: 500 });
+    if (code === 'P2025') {
+      return NextResponse.json({ success: false, error: 'User not found.' }, { ...privateResponse, status: 404 });
+    }
+    console.error('Admin user request failed:', error);
+    return NextResponse.json({ success: false, error: 'Could not complete the user request.' }, { ...privateResponse, status: 500 });
   }
 }
 
-export async function POST(request: Request) {
-  try {
-    const body = await request.json().catch(() => ({}));
-    const { name, email, role } = body;
-
-    if (!email || !name) {
-      return NextResponse.json(
-        { success: false, error: "Name and email are required" },
-        { status: 400 }
-      );
-    }
-
-    const newUser = await prisma.user.create({
-      data: {
-        id: `user-${Date.now()}`,
-        name,
-        email: email.toLowerCase().trim(),
-        role: role ? role.toUpperCase() : "ENGINEER",
-      },
-    });
-
-    return NextResponse.json({ success: true, user: newUser }, { status: 200 });
-  } catch (error: any) {
-    console.error("POST user error:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Database write failed" },
-      { status: 500 }
-    );
-  }
+export function GET(request: Request) {
+  return adminAction(request, async () => {
+    const users = await prisma.user.findMany({ select: publicUser, orderBy: { name: 'asc' } });
+    return NextResponse.json({ success: true, users }, privateResponse);
+  });
 }
 
-export async function PATCH(request: Request) {
-  try {
-    const body = await request.json().catch(() => ({}));
-    const { id, role } = body;
-
-    if (!id || !role) {
-      return NextResponse.json(
-        { success: false, error: "ID and role are required" },
-        { status: 400 }
-      );
+export function POST(request: Request) {
+  return adminAction(request, async () => {
+    const body = await request.json().catch(() => null);
+    const name = typeof body?.name === 'string' ? body.name.trim() : '';
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const role = typeof body?.role === 'string' ? body.role.trim().toUpperCase() : 'ENGINEER';
+    const entraObjectId = typeof body?.entraObjectId === 'string' ? body.entraObjectId.trim().toLowerCase() : '';
+    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return invalid('Enter a name and a valid work email.');
+    if (!roles.has(role)) return invalid('Select a valid system role.');
+    if (entraObjectId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(entraObjectId)) {
+      return invalid('Enter a valid Microsoft Entra object ID or leave it blank.');
     }
 
-    const updatedUser = await prisma.user.update({
-      where: { id },
-      data: { role: role.toUpperCase() },
-    });
-
-    return NextResponse.json({ success: true, user: updatedUser }, { status: 200 });
-  } catch (error: any) {
-    console.error("PATCH user error:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Update failed" },
-      { status: 500 }
-    );
-  }
+    const user = await prisma.user.create({ data: { name, email, role, entraObjectId: entraObjectId || null }, select: publicUser });
+    return NextResponse.json({ success: true, user }, { ...privateResponse, status: 201 });
+  });
 }
 
-export async function DELETE(request: Request) {
-  try {
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get("id");
-    const email = searchParams.get("email");
+export function PATCH(request: Request) {
+  return adminAction(request, async () => {
+    const body = await request.json().catch(() => null);
+    const id = typeof body?.id === 'string' ? body.id.trim() : '';
+    const role = typeof body?.role === 'string' ? body.role.trim().toUpperCase() : '';
+    if (!id || !roles.has(role)) return invalid('Supply a user ID and a valid system role.');
 
-    if (!id && !email) {
-      return NextResponse.json({ success: false, error: "User ID or email is required" }, { status: 400 });
-    }
+    const user = await prisma.user.update({ where: { id }, data: { role }, select: publicUser });
+    return NextResponse.json({ success: true, user }, privateResponse);
+  });
+}
 
-    try {
-      if (id) {
-        await prisma.user.delete({ where: { id } });
-      } else if (email) {
-        await prisma.user.delete({ where: { email } });
-      }
-    } catch (dbErr) {
-      if (email) {
-        await prisma.user.delete({ where: { email } });
-      } else {
-        throw dbErr;
-      }
-    }
+export function DELETE(request: Request) {
+  return adminAction(request, async () => {
+    const id = new URL(request.url).searchParams.get('id')?.trim();
+    if (!id) return invalid('A user ID is required.');
 
-    return NextResponse.json({ success: true, message: "User deleted successfully" }, { status: 200 });
-  } catch (error: any) {
-    console.error("DELETE user error:", error);
-    return NextResponse.json({ success: false, error: error.message || "Delete failed" }, { status: 500 });
-  }
+    await prisma.user.delete({ where: { id } });
+    return NextResponse.json({ success: true, message: 'User deleted.' }, privateResponse);
+  });
 }
