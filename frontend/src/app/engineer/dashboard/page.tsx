@@ -279,10 +279,10 @@ export default function EngineerDashboardPage() {
               <div className="rounded-3xl border border-slate-800 bg-[#0B0F19] p-3 shadow-xl sm:p-5 md:p-8">
                 {activeTask.surveyType?.toLowerCase().includes('solar') ? (
                   <SolarSurveyForm
+                    key={activeTask.id}
                     taskId={activeTask.id}
                     taskData={activeTask}
                     onSubmitted={() => {
-                      updateTaskStatusInDb(activeTask.id, 'PENDING_REVIEW');
                       setActiveTask(null);
                       fetchTasks();
                     }}

@@ -1,10 +1,12 @@
+export class SolarPhotoStorageConfigurationError extends Error {}
+
 function getStorageConfig() {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const bucket = process.env.SUPABASE_SOLAR_PHOTOS_BUCKET || 'solar-survey-photos';
 
   if (!supabaseUrl || !serviceKey) {
-    throw new Error('Solar photo storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.');
+    throw new SolarPhotoStorageConfigurationError('Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY on the server.');
   }
 
   return { supabaseUrl: supabaseUrl.replace(/\/$/, ''), serviceKey, bucket };

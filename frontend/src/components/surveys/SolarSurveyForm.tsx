@@ -56,11 +56,6 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: Solar
       setSaveMessage('Saving draft…');
       setError('');
       try {
-        const storedPhotos = await migrateInlineSolarPhotos(taskId, snapshot.photos);
-        const savedDraft = { ...snapshot, photos: storedPhotos };
-        if (storedPhotos.some((photo, index) => photo.storagePath !== snapshot.photos[index]?.storagePath)) {
-          setDraft((current) => ({ ...current, photos: storedPhotos }));
-        }
         const response = await fetch('/api/tasks', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -68,7 +63,7 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: Solar
             id: taskId,
             expectedVersion: editVersionRef.current,
             surveyData: {
-              solarDraft: savedDraft,
+              solarDraft: snapshot,
               solarReport: {
                 ...assignedReport,
                 status: reportStatus === 'Needs changes' ? 'Needs changes' : 'Draft',
@@ -151,14 +146,15 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: Solar
         return;
       }
     }
-    if (currentStep === 1 && !requiredPhotosCaptured) {
-      setError('Capture all three required installation photos before continuing.');
-      return;
-    }
     setCurrentStep((step) => Math.min(step + 1, steps.length - 1));
   };
 
   const handleSubmit = async () => {
+    if (!requiredPhotosCaptured) {
+      setCurrentStep(1);
+      setError('Capture all three required installation photos before submitting.');
+      return;
+    }
     const recommendation = getCombinerBoxRecommendation(draft.pvStringCount);
     const submissionDraft = draft.combinerBoxType === 'Not required'
       ? draft
@@ -212,11 +208,6 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: Solar
       setError('Add at least one material to the BOM before submitting the survey.');
       return;
     }
-    if (!requiredPhotosCaptured) {
-      setCurrentStep(1);
-      setError('Capture all three required installation photos before submitting.');
-      return;
-    }
     setLoading(true);
     setError('');
     setSubmitted(true);
@@ -234,7 +225,6 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: Solar
     try {
       await savingQueueRef.current;
       const storedPhotos = await migrateInlineSolarPhotos(taskId, draft.photos);
-      setDraft((current) => ({ ...current, photos: storedPhotos }));
       solarReport.photos = storedPhotos;
       const response = await fetch('/api/tasks', {
         method: 'PATCH',
@@ -312,7 +302,7 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: Solar
 
       <nav aria-label="Survey progress" className="grid grid-cols-3 gap-2">
         {steps.map((step, index) => {
-          const complete = index < currentStep || (index === 1 && requiredPhotosCaptured && currentStep > 1);
+          const complete = index === 1 ? requiredPhotosCaptured : index < currentStep;
           const active = index === currentStep;
           return (
             <div key={step.title} aria-current={active ? 'step' : undefined} className={`rounded-xl border p-3 ${active ? 'border-blue-300 bg-blue-50' : complete ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-white'}`}>
@@ -326,7 +316,7 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: Solar
 
       <div className="min-h-72">
         {currentStep === 0 && <SolarSurveySystemStep draft={draft} onChange={updateDraft} onDetectGps={handleAutoDetectGps} gpsLoading={gpsLoading} />}
-        {currentStep === 1 && <SolarSurveyPhotosStep taskId={taskId} photos={draft.photos} onChange={(photos) => { setDraft((current) => ({ ...current, photos })); setSaveMessage('Unsaved changes'); }} />}
+        {currentStep === 1 && <SolarSurveyPhotosStep taskId={taskId} photos={draft.photos} onChange={(updatePhotos) => { setDraft((current) => ({ ...current, photos: updatePhotos(current.photos) })); setSaveMessage('Unsaved changes'); }} />}
         {currentStep === 2 && <SolarSurveyBomStep draft={draft} bom={bom} onChange={updateDraft} />}
       </div>
 
@@ -340,7 +330,7 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: Solar
             {currentStep === 0 && 'Next: complete the site details, then continue to installation photos.'}
             {currentStep === 1 && (requiredPhotosCaptured
               ? `All ${requiredPhotosCount} required photos captured. Continue to BOM review.`
-              : `${remainingRequiredPhotosCount} of ${requiredPhotosCount} required photos remaining. Capture them to continue to BOM review.`)}
+              : `${remainingRequiredPhotosCount} of ${requiredPhotosCount} required photos remaining before submission.`)}
             {currentStep === 2 && (requiredPhotosCaptured
               ? 'Final step: review the materials and submit this survey to the Tech Lead.'
               : `Capture the remaining ${remainingRequiredPhotosCount} required photo${remainingRequiredPhotosCount === 1 ? '' : 's'} before submitting.`)}
@@ -349,9 +339,9 @@ export default function SolarSurveyForm({ taskId, taskData, onSubmitted }: Solar
         <div className="ml-auto flex shrink-0 gap-2">
           {currentStep > 0 && <button type="button" onClick={() => { setError(''); setCurrentStep((step) => Math.max(0, step - 1)); }} className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50">Back</button>}
           {currentStep < steps.length - 1 ? (
-            <button type="button" onClick={goForward} disabled={currentStep === 1 && !requiredPhotosCaptured} className="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">{currentStep === 0 ? 'Continue to photos' : requiredPhotosCaptured ? 'Continue to BOM review' : `Capture ${remainingRequiredPhotosCount} more photo${remainingRequiredPhotosCount === 1 ? '' : 's'}`}</button>
+            <button type="button" onClick={goForward} className="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-blue-700">{currentStep === 0 ? 'Continue to photos' : 'Continue to BOM review'}</button>
           ) : (
-            <button type="button" onClick={() => void handleSubmit()} disabled={loading || !requiredPhotosCaptured} className="rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">{loading ? 'Submitting…' : 'Submit survey to Tech Lead'}</button>
+            <button type="button" onClick={() => void handleSubmit()} disabled={loading} className="rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">{loading ? 'Submitting…' : requiredPhotosCaptured ? 'Submit survey to Tech Lead' : 'Return to required photos'}</button>
           )}
         </div>
         {error && <p role="alert" className="w-full rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}

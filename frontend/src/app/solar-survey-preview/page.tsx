@@ -55,7 +55,7 @@ export default function SolarSurveyPreviewPage() {
         <nav className="grid grid-cols-3 gap-2">{steps.map((title, index) => <button key={title} type="button" onClick={() => setStep(index)} className={`rounded-xl border p-3 text-left ${step === index ? 'border-blue-300 bg-blue-50' : 'border-slate-200 bg-white'}`}><span className="block text-[10px] font-extrabold uppercase text-slate-500">Step {index + 1}</span><span className="mt-1 block text-xs font-bold text-slate-900">{title}</span></button>)}</nav>
         <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
           {step === 0 && <SolarSurveySystemStep draft={draft} onChange={update} onDetectGps={() => undefined} gpsLoading={false} />}
-          {step === 1 && <SolarSurveyPhotosStep taskId="local-preview-only" photos={draft.photos} onChange={(photos) => setDraft((current) => ({ ...current, photos }))} previewOnly />}
+          {step === 1 && <SolarSurveyPhotosStep taskId="local-preview-only" photos={draft.photos} onChange={(updatePhotos) => setDraft((current) => ({ ...current, photos: updatePhotos(current.photos) }))} previewOnly />}
           {step === 2 && <SolarSurveyBomStep draft={draft} bom={bom} onChange={update} />}
         </section>
       </div>

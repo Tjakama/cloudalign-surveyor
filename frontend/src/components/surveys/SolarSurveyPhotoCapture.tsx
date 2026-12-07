@@ -29,12 +29,12 @@ export const REQUIRED_SOLAR_PHOTO_CATEGORIES = [
 interface SolarSurveyPhotoCaptureProps {
   taskId: string;
   photos: SolarReportPhoto[];
-  onChange: (photos: SolarReportPhoto[]) => void;
+  onChange: (updatePhotos: (photos: SolarReportPhoto[]) => SolarReportPhoto[]) => void;
   previewOnly?: boolean;
 }
 
 export default function SolarSurveyPhotoCapture({ taskId, photos, onChange, previewOnly = false }: SolarSurveyPhotoCaptureProps) {
-  const [busyCategory, setBusyCategory] = useState<string | null>(null);
+  const [busyCategories, setBusyCategories] = useState<string[]>([]);
   const [error, setError] = useState('');
 
   const handleCapture = async (event: ChangeEvent<HTMLInputElement>, categoryId: string) => {
@@ -45,7 +45,10 @@ export default function SolarSurveyPhotoCapture({ taskId, photos, onChange, prev
     const category = REQUIRED_SOLAR_PHOTO_CATEGORIES.find((item) => item.id === categoryId);
     if (!category) return;
 
-    setBusyCategory(categoryId);
+    const replacePhoto = (photo: SolarReportPhoto) => {
+      onChange((current) => [...current.filter((item) => item.category !== category.title), photo]);
+    };
+    setBusyCategories((current) => [...current, categoryId]);
     setError('');
     try {
       if (previewOnly) {
@@ -55,17 +58,17 @@ export default function SolarSurveyPhotoCapture({ taskId, photos, onChange, prev
           reader.onerror = () => reject(new Error('Could not read this image.'));
           reader.readAsDataURL(file);
         });
-        onChange([...photos.filter((photo) => photo.category !== category.title), {
+        replacePhoto({
           id: crypto.randomUUID(), name: file.name, category: category.title, caption: category.caption, dataUrl,
-        }]);
+        });
         return;
       }
       const captured = await uploadSolarPhoto(taskId, file, category.title, category.caption);
-      onChange([...photos.filter((photo) => photo.category !== category.title), captured]);
+      replacePhoto(captured);
     } catch (photoError) {
       setError(photoError instanceof Error ? photoError.message : 'Could not add this photo.');
     } finally {
-      setBusyCategory(null);
+      setBusyCategories((current) => current.filter((id) => id !== categoryId));
     }
   };
 
@@ -83,7 +86,7 @@ export default function SolarSurveyPhotoCapture({ taskId, photos, onChange, prev
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {REQUIRED_SOLAR_PHOTO_CATEGORIES.map((category) => {
           const photo = photos.find((item) => item.category === category.title);
-          const busy = busyCategory === category.id;
+          const busy = busyCategories.includes(category.id);
           const preview = photo?.dataUrl || (photo?.storagePath ? `/api/tasks/${encodeURIComponent(taskId)}/photos?path=${encodeURIComponent(photo.storagePath)}` : undefined);
           return (
             <article key={category.id} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -122,7 +125,7 @@ export default function SolarSurveyPhotoCapture({ taskId, photos, onChange, prev
         <p className="text-xs text-slate-700">{photos.filter((photo) => REQUIRED_SOLAR_PHOTO_CATEGORIES.some((category) => category.title === photo.category)).length} of {REQUIRED_SOLAR_PHOTO_CATEGORIES.length} required photos captured</p>
         <p className="text-[10px] text-slate-500">{previewOnly ? 'Preview photos stay on this page and are not uploaded.' : 'Photos are resized and stored separately from report data.'}</p>
       </div>
-      {error && <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">{error}</p>}
+      {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     </section>
   );
 }

@@ -7,7 +7,7 @@ import type { SolarReportPhoto } from './solarSurveyReportUtils';
 export default function SolarSurveyPhotosStep({ taskId, photos, onChange, previewOnly = false }: {
   taskId: string;
   photos: SolarReportPhoto[];
-  onChange: (photos: SolarReportPhoto[]) => void;
+  onChange: (updatePhotos: (photos: SolarReportPhoto[]) => SolarReportPhoto[]) => void;
   previewOnly?: boolean;
 }) {
   return (

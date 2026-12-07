@@ -16,7 +16,7 @@ The app stores new Solar survey images in a private Supabase Storage bucket. It 
 
 Keep `SUPABASE_SERVICE_ROLE_KEY` server-only. Do not add a `NEXT_PUBLIC_` prefix or commit the actual key. The API checks the signed session and task assignment before uploading or creating a short-lived photo link.
 
-Existing reports with inline `data:` photos remain readable. When one of those reports is saved, its inline photos are uploaded and the report is updated to use Storage paths.
+Existing reports with inline `data:` photos remain readable. Engineers can save drafts with existing inline photos even when storage is unavailable. Submitting the survey uploads those photos and replaces their inline data with Storage paths.
 
 ## Survey review flow
 

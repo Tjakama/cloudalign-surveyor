@@ -1,9 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getSurveyTaskAccess } from '@/lib/server/taskAccess';
-import { getSolarPhotoSignedUrl, uploadSolarPhoto } from '@/lib/server/supabaseStorage';
+import { getSolarPhotoSignedUrl, SolarPhotoStorageConfigurationError, uploadSolarPhoto } from '@/lib/server/supabaseStorage';
 
 type RouteContext = { params: Promise<{ id: string }> };
+
+function storageUnavailable(error: SolarPhotoStorageConfigurationError) {
+  console.error('Solar photo storage is unavailable:', error.message);
+  return NextResponse.json({
+    success: false,
+    error: 'Photo storage is unavailable. Save your draft and ask your administrator to restore photo uploads.',
+  }, { status: 503 });
+}
 
 export async function POST(request: Request, context: RouteContext) {
   const { id: taskId } = await context.params;
@@ -34,6 +42,7 @@ export async function POST(request: Request, context: RouteContext) {
     };
     return NextResponse.json({ success: true, photo, previewUrl: `/api/tasks/${taskId}/photos?path=${encodeURIComponent(storagePath)}` });
   } catch (error) {
+    if (error instanceof SolarPhotoStorageConfigurationError) return storageUnavailable(error);
     const message = error instanceof Error ? error.message : 'Could not upload this site photo.';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
@@ -60,6 +69,7 @@ export async function GET(request: Request, context: RouteContext) {
 
     return NextResponse.redirect(await getSolarPhotoSignedUrl(storagePath), 302);
   } catch (error) {
+    if (error instanceof SolarPhotoStorageConfigurationError) return storageUnavailable(error);
     const message = error instanceof Error ? error.message : 'Could not load this site photo.';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
