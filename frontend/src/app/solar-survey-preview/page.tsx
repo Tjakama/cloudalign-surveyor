@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useState } from 'react';
-import SolarSurveyBomStep from '@/components/surveys/SolarSurveyBomStep';
-import SolarSurveyPhotosStep from '@/components/surveys/SolarSurveyPhotosStep';
-import SolarSurveyReport from '@/components/surveys/SolarSurveyReport';
-import SolarSurveySystemStep from '@/components/surveys/SolarSurveySystemStep';
-import { buildSolarBom } from '@/components/surveys/solarSurveyDraftUtils';
-import type { SolarSurveyDraft } from '@/components/surveys/solarSurveyDraftUtils';
+import SolarSurveyBomStep from '@/components/surveys/solar/SolarSurveyBomStep';
+import SolarSurveyPhotosStep from '@/components/surveys/solar/SolarSurveyPhotosStep';
+import SolarSurveyReport from '@/components/surveys/solar/SolarSurveyReport';
+import SolarSurveySystemStep from '@/components/surveys/solar/SolarSurveySystemStep';
+import { buildSolarBom } from '@/components/surveys/solar/solarSurveyDraftUtils';
+import type { SolarSurveyDraft } from '@/components/surveys/solar/solarSurveyDraftUtils';
 
 const initial: SolarSurveyDraft = {
   coordinates: '', peakLoad: '', structureArea: '', roofingSpec: '',

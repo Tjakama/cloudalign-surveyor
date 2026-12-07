@@ -4,9 +4,10 @@ import React, { useCallback, useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
 import AssignTaskModal from '@/components/surveys/AssignTaskModal';
 import MaterialListModal from '@/components/surveys/MaterialListModal';
-import SolarSurveyReport from '@/components/surveys/SolarSurveyReport';
-import { getSurveyReviewStatus } from '@/components/surveys/solarSurveyReportUtils';
-import type { SolarSurveyTaskData } from '@/components/surveys/solarSurveyDraftUtils';
+import SolarSurveyReport from '@/components/surveys/solar/SolarSurveyReport';
+import LeadDashboardCharts from '@/components/surveys/LeadDashboardCharts';
+import { getSurveyReviewStatus } from '@/components/surveys/solar/solarSurveyReportUtils';
+import type { SolarSurveyTaskData } from '@/components/surveys/solar/solarSurveyDraftUtils';
 import type { SurveyTask } from '@/context/TaskContext';
 
 type LeadTask = SurveyTask & Omit<SolarSurveyTaskData, 'id' | 'surveyData'> & {
@@ -79,6 +80,23 @@ export default function TechLeadDashboardPage() {
     email: 'techlead@cloudalign.co.za',
   };
 
+  const openTaskReport = (task: LeadTask) => {
+    const survey = task.surveyData || {};
+    setSelectedTask({
+      ...task,
+      clientName: task.clientName || survey.clientName || '',
+      siteName: task.siteName || survey.siteName || '',
+      surveyType: survey.surveyType || 'Solar & Power Audit',
+      location: survey.location || task.siteName || '',
+      assignedEngineer: assignedEngineerName(task) || '',
+      assignedDepartment: 'Technology Operations',
+      surveyData: survey,
+      contactPerson: survey.contactPerson || 'Site Rep',
+      contactPhone: survey.contactPhone || '+266 2200 0000',
+    });
+    setIsModalOpen(true);
+  };
+
   const fieldTasks = tasks.filter((task) => ['In Progress', 'Assigned'].includes(task.status));
   const proposals = tasks.filter((task) => getSurveyReviewStatus(task.status, task.surveyData?.solarReport?.status) === 'Submitted');
   const approvedBoms = tasks.filter((task) => getSurveyReviewStatus(task.status, task.surveyData?.solarReport?.status) === 'Approved');
@@ -110,6 +128,24 @@ export default function TechLeadDashboardPage() {
     { label: 'Pending Reviews', count: proposals.length, view: 'Proposals & BOM Approvals', color: 'text-purple-400' },
     { label: 'Ready for Sales', count: approvedBoms.length, view: 'Proposals & BOM Approvals', color: 'text-emerald-400' },
   ] as const;
+
+  const pipelineCounts = { assigned: 0, inProgress: 0, changes: 0, other: 0 };
+  for (const task of tasks) {
+    const status = getSurveyReviewStatus(task.status, task.surveyData?.solarReport?.status);
+    if (status === 'Approved' || status === 'Submitted') continue;
+    if (status === 'Needs changes') pipelineCounts.changes++;
+    else if (task.status === 'Assigned') pipelineCounts.assigned++;
+    else if (task.status === 'In Progress') pipelineCounts.inProgress++;
+    else pipelineCounts.other++;
+  }
+  const pipeline = [
+    { label: 'Assigned', count: pipelineCounts.assigned, color: '#2563eb' },
+    { label: 'In progress', count: pipelineCounts.inProgress, color: '#d97706' },
+    { label: 'Awaiting review', count: proposals.length, color: '#9333ea' },
+    { label: 'Needs changes', count: pipelineCounts.changes, color: '#db2777' },
+    { label: 'Approved', count: approvedBoms.length, color: '#059669' },
+  ];
+  if (pipelineCounts.other) pipeline.push({ label: 'Other', count: pipelineCounts.other, color: '#64748b' });
 
   return (
     <div className="min-h-screen bg-[#070A11] text-slate-100 flex flex-col font-sans">
@@ -167,6 +203,7 @@ export default function TechLeadDashboardPage() {
               <button type="button" onClick={() => void fetchTasks()} className="font-bold text-blue-400">Retry</button>
             </div>
           ) : isDashboard ? (
+            <>
             <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
               {overview.map((metric) => (
                 <button
@@ -180,6 +217,24 @@ export default function TechLeadDashboardPage() {
                 </button>
               ))}
             </div>
+            <LeadDashboardCharts
+              pipeline={pipeline}
+              workload={[...workload.values()].map((group) => {
+                const assigned = group.tasks.filter((task) => task.status === 'Assigned').length;
+                return { key: group.key, name: group.title, assigned, inProgress: group.tasks.length - assigned };
+              })}
+              reviews={proposals.map((task) => ({
+                id: task.id,
+                site: task.siteName || task.surveyData?.siteName || task.title,
+                engineer: assignedEngineerName(task) || 'Unassigned',
+                surveyType: task.surveyData?.surveyType || 'Solar & Power Audit',
+                open: () => openTaskReport(task),
+              }))}
+              approved={approvedBoms.length}
+              onOpenWorkload={() => setActiveTab('Field Engineer Workload')}
+              onOpenApprovals={() => setActiveTab('Proposals & BOM Approvals')}
+            />
+            </>
           ) : taskGroups.map((group) => (
             <section key={group.key} className="space-y-3" aria-label={group.title || undefined}>
             {group.title && (
@@ -235,24 +290,7 @@ export default function TechLeadDashboardPage() {
                     <div className="space-y-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          // Map database task format to modal structure
-                          setSelectedTask({
-                            id: task.id,
-                            title: task.title,
-                            clientName: task.clientName || survey.clientName || '',
-                            siteName: task.siteName || survey.siteName || '',
-                            surveyType: survey.surveyType || 'Solar & Power Audit',
-                            location: survey.location || task.siteName || '',
-                            assignedEngineer: assignedEngineerName(task) || '',
-                            assignedDepartment: 'Technology Operations',
-                            status: task.status,
-                            surveyData: survey,
-                            contactPerson: survey.contactPerson || 'Site Rep',
-                            contactPhone: survey.contactPhone || '+266 2200 0000',
-                          });
-                          setIsModalOpen(true);
-                        }}
+                        onClick={() => openTaskReport(task)}
                         className="w-full py-2.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 font-bold text-xs rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2"
                       >
                         <span>🔍</span>

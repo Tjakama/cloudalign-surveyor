@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
-import WifiSurveyForm from '@/components/surveys/WifiSurveyForm';
-import SolarSurveyForm from '@/components/surveys/SolarSurveyForm';
-import SolarSurveyReport from '@/components/surveys/SolarSurveyReport';
+import WifiSurveyForm from '@/components/surveys/wifi/WifiSurveyForm';
+import SolarSurveyForm from '@/components/surveys/solar/SolarSurveyForm';
+import SolarSurveyReport from '@/components/surveys/solar/SolarSurveyReport';
 
 export default function EngineerDashboardPage() {
   const [tasks, setTasks] = useState<any[]>([]);
