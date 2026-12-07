@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import React, { ChangeEvent, useMemo, useState } from 'react';
-import { getSolarReportContent } from './solarSurveyReportUtils';
+import { getSolarReportContent, getSurveyReviewStatus } from './solarSurveyReportUtils';
 import { getCombinerBoxRecommendation } from './solarSurveyDraftUtils';
 import type { SolarSurveyDraft } from './solarSurveyDraftUtils';
 import type { SolarBomItem, SolarReportContent, SolarReportPhoto } from './solarSurveyReportUtils';
@@ -51,7 +51,7 @@ export default function SolarSurveyReport({
   const initial = useMemo(
     () => {
       const content = getSolarReportContent(surveyData.solarReport, surveyData.materialsBOM || []);
-      if (!surveyData.solarReport?.status && ['PENDING_REVIEW', 'Pending Review'].includes(task.status || '')) content.status = 'Submitted';
+      content.status = getSurveyReviewStatus(task.status, surveyData.solarReport?.status);
       return content;
     },
     [surveyData.solarReport, surveyData.materialsBOM, task.status],

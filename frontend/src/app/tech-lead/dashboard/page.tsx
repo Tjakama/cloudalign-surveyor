@@ -1,38 +1,63 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
 import AssignTaskModal from '@/components/surveys/AssignTaskModal';
 import MaterialListModal from '@/components/surveys/MaterialListModal';
 import SolarSurveyReport from '@/components/surveys/SolarSurveyReport';
+import { getSurveyReviewStatus } from '@/components/surveys/solarSurveyReportUtils';
+import type { SolarSurveyTaskData } from '@/components/surveys/solarSurveyDraftUtils';
+import type { SurveyTask } from '@/context/TaskContext';
+
+type LeadTask = SurveyTask & Omit<SolarSurveyTaskData, 'id' | 'surveyData'> & {
+  surveyData?: SolarSurveyTaskData['surveyData'] & {
+    assignedEngineer?: string;
+    assignedEngineerId?: string;
+    assignedEngineerEmail?: string;
+    assignedEngineerName?: string;
+  };
+};
+
+type SelectedTask = LeadTask & { surveyType: string; assignedEngineer: string; assignedDepartment: string };
+
+const managementMenu = [
+  { name: 'Operations Dashboard', icon: '📊' },
+  { name: 'All Opportunities', icon: '📁' },
+  { name: 'Field Engineer Workload', icon: '👤' },
+  { name: 'Proposals & BOM Approvals', icon: '📋' },
+] as const;
+
+type ManagementView = typeof managementMenu[number]['name'];
+
+function assignedEngineerName(task: LeadTask) {
+  return task.surveyData?.assignedEngineerName?.trim()
+    || task.surveyor?.trim()
+    || task.surveyData?.assignedEngineer?.trim()
+    || task.assignedEngineerName?.trim();
+}
 
 export default function TechLeadDashboardPage() {
-  const [tasks, setTasks] = useState<any[]>([]);
+  const [tasks, setTasks] = useState<LeadTask[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedTask, setSelectedTask] = useState<any | null>(null);
+  const [selectedTask, setSelectedTask] = useState<SelectedTask | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState('Operations Dashboard');
+  const [activeTab, setActiveTab] = useState<ManagementView>('Operations Dashboard');
+  const [loadError, setLoadError] = useState('');
 
-  // Fetch tasks from database on load
+  const fetchTasks = useCallback(() => fetch('/api/tasks')
+    .then(async (response) => {
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || 'Could not load survey tasks.');
+      setTasks(data.tasks);
+      setLoadError('');
+    })
+    .catch((error) => setLoadError(error instanceof Error ? error.message : 'Could not load survey tasks.'))
+    .finally(() => setLoading(false)), []);
+
   useEffect(() => {
-    fetchTasks();
-  }, []);
-
-  const fetchTasks = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch('/api/tasks');
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setTasks(data.tasks);
-      }
-    } catch (err) {
-      console.error('Failed to load tasks from database:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    void fetchTasks();
+  }, [fetchTasks]);
 
   const updateTaskStatusInDb = async (id: string, newStatus: string) => {
     try {
@@ -48,20 +73,43 @@ export default function TechLeadDashboardPage() {
       console.error('Failed to update task status:', err);
     }
   };
-const validTasks = tasks.filter(
-  (task) => task.siteName && task.siteName !== 'Unnamed Site' && task.assignedEngineerId
-);
   const techLeadProfile = {
     name: 'Tsepo Masita',
     role: 'Tech Lead',
     email: 'techlead@cloudalign.co.za',
   };
 
-  // Metric stats calculated dynamically
-  const totalOps = tasks.length;
-  const inField = tasks.filter((t) => t.status === 'In Progress' || t.status === 'Assigned').length;
-  const pendingReviews = tasks.filter((t) => t.status === 'PENDING_REVIEW' || t.status === 'Pending Review').length;
-  const readyForSales = tasks.filter((t) => t.status === 'Ready for Sales' || t.status === 'APPROVED').length;
+  const fieldTasks = tasks.filter((task) => ['In Progress', 'Assigned'].includes(task.status));
+  const proposals = tasks.filter((task) => getSurveyReviewStatus(task.status, task.surveyData?.solarReport?.status) === 'Submitted');
+  const approvedBoms = tasks.filter((task) => getSurveyReviewStatus(task.status, task.surveyData?.solarReport?.status) === 'Approved');
+  const isDashboard = activeTab === 'Operations Dashboard';
+  const isApprovalsTab = activeTab === 'Proposals & BOM Approvals';
+  const isWorkload = activeTab === 'Field Engineer Workload';
+  const workload = new Map<string, { key: string; title: string; tasks: LeadTask[] }>();
+  for (const task of fieldTasks) {
+    const name = assignedEngineerName(task);
+    const key = (task.surveyData?.assignedEngineerId || task.assignedEngineerId
+      || task.surveyData?.assignedEngineerEmail || task.assignedEngineerEmail || name || '').trim().toLowerCase();
+    if (!key) continue;
+    const group = workload.get(key);
+    if (group) group.tasks.push(task);
+    else workload.set(key, { key, title: name || 'Assigned engineer', tasks: [task] });
+  }
+  const taskGroups = isApprovalsTab
+    ? [
+        { key: 'proposals', title: 'Proposals awaiting review', tasks: proposals, empty: 'No proposals awaiting review.' },
+        { key: 'approved', title: 'Approved bills of materials', tasks: approvedBoms, empty: 'No approved bills of materials yet.' },
+      ]
+    : isWorkload && workload.size
+      ? [...workload.values()].sort((a, b) => a.title.localeCompare(b.title)).map((group) => ({ ...group, empty: '' }))
+      : [{ key: 'tasks', title: '', tasks: isWorkload ? [] : tasks, empty: isWorkload ? 'No active engineer assignments.' : 'No survey tasks found.' }];
+
+  const overview = [
+    { label: 'Tech Opportunities', count: tasks.length, view: 'All Opportunities', color: 'text-white' },
+    { label: 'Surveys In Field', count: [...workload.values()].reduce((count, group) => count + group.tasks.length, 0), view: 'Field Engineer Workload', color: 'text-amber-400' },
+    { label: 'Pending Reviews', count: proposals.length, view: 'Proposals & BOM Approvals', color: 'text-purple-400' },
+    { label: 'Ready for Sales', count: approvedBoms.length, view: 'Proposals & BOM Approvals', color: 'text-emerald-400' },
+  ] as const;
 
   return (
     <div className="min-h-screen bg-[#070A11] text-slate-100 flex flex-col font-sans">
@@ -71,23 +119,19 @@ const validTasks = tasks.filter(
         userEmail={techLeadProfile.email}
       />
 
-      <div className="flex flex-1">
+      <div className="flex flex-1 flex-col md:flex-row">
         {/* Left Sidebar */}
-        <aside className="w-64 bg-[#0B0F19] p-6 space-y-6 hidden md:block">
-          <div className="space-y-1">
-            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-3">
+        <aside className="bg-[#0B0F19] p-4 md:w-64 md:shrink-0 md:p-6">
+          <nav aria-label="Management menu" className="grid grid-cols-2 gap-1 md:block md:space-y-1">
+            <p className="col-span-2 mb-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
               Management Menu
             </p>
-            {[
-              { name: 'Operations Dashboard', icon: '📊' },
-              { name: 'All Opportunities', icon: '📁' },
-              { name: 'Field Engineer Workload', icon: '👤' },
-              { name: 'Proposals & BOM Approvals', icon: '📋' },
-            ].map((item) => (
+            {managementMenu.map((item) => (
               <button
                 key={item.name}
                 type="button"
                 onClick={() => setActiveTab(item.name)}
+                aria-current={activeTab === item.name ? 'page' : undefined}
                 className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
                   activeTab === item.name
                     ? 'bg-blue-600/20 border border-blue-500/30 text-blue-400 shadow-lg'
@@ -98,74 +142,60 @@ const validTasks = tasks.filter(
                 <span>{item.name}</span>
               </button>
             ))}
-          </div>
+          </nav>
         </aside>
 
         {/* Main Workspace */}
         <main className="min-w-0 flex-1 space-y-6 overflow-x-hidden p-4 sm:space-y-8 sm:p-6 md:p-8">
-          <div className="space-y-1 rounded-3xl bg-[#0B0F19] p-4 shadow-xl sm:p-6">
-            <h1 className="text-xl font-black text-white sm:text-2xl">Operations & Resource Management</h1>
-            <p className="text-xs text-slate-400">
-              Assign survey tasks to engineers, review ground reports, and verify technical material checklists.
-            </p>
-          </div>
-
-          {/* Metric Summary Cards */}
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
-            <div className="space-y-1 rounded-2xl bg-[#0B0F19] p-3 shadow-lg sm:p-5">
-              <p className="text-xs font-bold text-slate-400">Tech Opportunities</p>
-              <p className="text-2xl font-black text-white sm:text-3xl">{totalOps}</p>
-              <p className="text-[10px] text-slate-500 font-medium">Active Site Pipeline</p>
-            </div>
-            <div className="space-y-1 rounded-2xl bg-[#0B0F19] p-3 shadow-lg sm:p-5">
-              <p className="text-xs font-bold text-slate-400">Surveys In Field</p>
-              <p className="text-2xl font-black text-amber-400 sm:text-3xl">{inField}</p>
-              <p className="text-[10px] text-slate-500 font-medium">Active Site Inspections</p>
-            </div>
-            <div className="space-y-1 rounded-2xl bg-[#0B0F19] p-3 shadow-lg sm:p-5">
-              <p className="text-xs font-bold text-slate-400">Pending Reviews</p>
-              <p className="text-2xl font-black text-purple-400 sm:text-3xl">{pendingReviews}</p>
-              <p className="text-[10px] text-slate-500 font-medium">Technical Sign-offs</p>
-            </div>
-            <div className="space-y-1 rounded-2xl bg-[#0B0F19] p-3 shadow-lg sm:p-5">
-              <p className="text-xs font-bold text-slate-400">Ready for Sales</p>
-              <p className="text-2xl font-black text-emerald-400 sm:text-3xl">{readyForSales}</p>
-              <p className="text-[10px] text-slate-500 font-medium">Proposals Cleared</p>
-            </div>
-          </div>
-
-          {/* Action Row */}
-          <div className="flex flex-col items-stretch justify-between gap-4 border-b border-slate-800/60 pb-4 sm:flex-row sm:items-end">
-            <div>
-              <h2 className="text-xl font-black text-white">Assigned Tasks & Status</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Review submitted engineer reports and verify required material checklists.
-              </p>
-            </div>
-            <button
+          <header className="flex flex-col items-stretch justify-between gap-4 rounded-3xl bg-[#0B0F19] p-4 shadow-xl sm:flex-row sm:items-center sm:p-6">
+            <h1 className="text-xl font-black text-white sm:text-2xl">{activeTab}</h1>
+            {!isApprovalsTab && <button
               type="button"
               onClick={() => setIsAssignModalOpen(true)}
               className="flex w-full items-center justify-center space-x-2 rounded-xl bg-blue-600 px-4 py-3 text-xs font-bold text-white shadow-lg transition-all hover:bg-blue-500 sm:w-auto sm:py-2.5"
             >
               <span>+</span>
               <span>Assign New Survey Task</span>
-            </button>
-          </div>
+            </button>}
+          </header>
 
-          {/* Task Grid */}
           {loading ? (
-            <div className="text-center py-12 text-xs text-slate-400">Loading tasks from Supabase...</div>
-          ) : tasks.length === 0 ? (
-            <div className="bg-[#0B0F19] border border-slate-800 rounded-3xl p-16 text-center space-y-2">
-              <p className="text-sm font-bold text-slate-300">No active tech tasks found.</p>
-              <p className="text-xs text-slate-500">
-                Use the button above to dispatch your first survey task to a field engineer.
-              </p>
+            <p role="status" className="py-12 text-center text-sm text-slate-400">Loading survey tasks…</p>
+          ) : loadError ? (
+            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border border-red-500/30 bg-[#0B0F19] p-4 text-sm">
+              <p>{loadError}</p>
+              <button type="button" onClick={() => void fetchTasks()} className="font-bold text-blue-400">Retry</button>
             </div>
-          ) : (
+          ) : isDashboard ? (
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+              {overview.map((metric) => (
+                <button
+                  key={metric.label}
+                  type="button"
+                  onClick={() => setActiveTab(metric.view)}
+                  className="space-y-1 rounded-2xl border border-slate-800 bg-[#0B0F19] p-3 text-left shadow-lg hover:border-blue-500 sm:p-5"
+                >
+                  <span className="block text-xs font-bold text-slate-400">{metric.label}</span>
+                  <span className={`block text-2xl font-black sm:text-3xl ${metric.color}`}>{metric.count}</span>
+                </button>
+              ))}
+            </div>
+          ) : taskGroups.map((group) => (
+            <section key={group.key} className="space-y-3" aria-label={group.title || undefined}>
+            {group.title && (
+              <div className="flex flex-wrap items-center gap-3">
+                <h2 className="text-base font-bold text-white">{group.title}</h2>
+                {isWorkload && <span className="text-xs text-slate-400">{group.tasks.length} active</span>}
+              </div>
+            )}
+            {group.tasks.length === 0 ? (
+              <p className="rounded-2xl border border-slate-800 bg-[#0B0F19] p-6 text-sm text-slate-400">{group.empty}</p>
+            ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 sm:gap-6">
-              {tasks.map((task) => {
+              {group.tasks.map((task) => {
                 const survey = task.surveyData || {};
+                const reviewStatus = getSurveyReviewStatus(task.status, survey.solarReport?.status);
+                const isSolar = (survey.surveyType || 'Solar & Power Audit').toLowerCase().includes('solar');
                 return (
                   <div
                     key={task.id}
@@ -178,14 +208,14 @@ const validTasks = tasks.filter(
                         </span>
                         <span
                           className={`text-[11px] font-bold px-3 py-1 rounded-full border ${
-                            task.status === 'PENDING_REVIEW' || task.status === 'Pending Review'
+                            reviewStatus === 'Submitted'
                               ? 'bg-purple-500/10 text-purple-400 border-purple-500/20'
-                              : task.status === 'Ready for Sales' || task.status === 'APPROVED'
+                              : reviewStatus === 'Approved'
                               ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
                               : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
                           }`}
                         >
-                          {task.status}
+                          {reviewStatus === 'Approved' || reviewStatus === 'Submitted' ? reviewStatus : task.status}
                         </span>
                       </div>
 
@@ -197,7 +227,7 @@ const validTasks = tasks.filter(
                           {task.siteName || survey.siteName || task.title}
                         </h3>
                         <p className="text-xs text-slate-400 mt-1">
-                          👤 Assigned Engineer: <strong className="text-slate-200">{task.surveyor || survey.assignedEngineer || 'Unassigned'}</strong>
+                          👤 Assigned Engineer: <strong className="text-slate-200">{assignedEngineerName(task) || 'Unassigned'}</strong>
                         </p>
                       </div>
                     </div>
@@ -209,10 +239,12 @@ const validTasks = tasks.filter(
                           // Map database task format to modal structure
                           setSelectedTask({
                             id: task.id,
+                            title: task.title,
                             clientName: task.clientName || survey.clientName || '',
+                            siteName: task.siteName || survey.siteName || '',
                             surveyType: survey.surveyType || 'Solar & Power Audit',
                             location: survey.location || task.siteName || '',
-                            assignedEngineer: task.surveyor || survey.assignedEngineer || '',
+                            assignedEngineer: assignedEngineerName(task) || '',
                             assignedDepartment: 'Technology Operations',
                             status: task.status,
                             surveyData: survey,
@@ -224,10 +256,10 @@ const validTasks = tasks.filter(
                         className="w-full py-2.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 font-bold text-xs rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2"
                       >
                         <span>🔍</span>
-                        <span>Inspect Report / Checklist</span>
+                        <span>{reviewStatus === 'Approved' ? 'View approved BOM' : 'Inspect Report / Checklist'}</span>
                       </button>
 
-                      {(task.status === 'PENDING_REVIEW' || task.status === 'Pending Review') && (
+                      {!isSolar && reviewStatus === 'Submitted' && (
                         <button
                           type="button"
                           onClick={() => updateTaskStatusInDb(task.id, 'Ready for Sales')}
@@ -241,7 +273,9 @@ const validTasks = tasks.filter(
                 );
               })}
             </div>
-          )}
+            )}
+            </section>
+          ))}
         </main>
       </div>
 

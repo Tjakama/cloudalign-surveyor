@@ -26,6 +26,13 @@ export interface SolarReportContent {
   updatedAt?: string;
 }
 
+export function getSurveyReviewStatus(taskStatus?: string, reportStatus?: SolarReportContent['status']): NonNullable<SolarReportContent['status']> {
+  if (reportStatus === 'Needs changes' || reportStatus === 'Draft') return reportStatus;
+  if (reportStatus === 'Approved' || ['APPROVED', 'Ready for Sales'].includes(taskStatus || '')) return 'Approved';
+  if (reportStatus === 'Submitted' || ['PENDING_REVIEW', 'Pending Review'].includes(taskStatus || '')) return 'Submitted';
+  return 'Draft';
+}
+
 const scopeByCategory: Array<[RegExp, (item: SolarBomItem) => string]> = [
   [/combiner/i, (item) => `Supply, mount, label, and connect ${item.qty || "the specified quantity of"} ${item.item || "combiner box"}${item.specs ? ` (${item.specs})` : ""}, with its configuration and protection confirmed by the responsible engineer.`],
   [/inverter/i, (item) => `Supply, mount, configure, and connect ${item.qty || "the specified quantity of"} ${item.item || "solar inverter"}${item.specs ? ` (${item.specs})` : ""}.`],

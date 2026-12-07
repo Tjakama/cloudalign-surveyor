@@ -291,7 +291,6 @@ export default function EngineerDashboardPage() {
                   <WifiSurveyForm
                     task={activeTask}
                     onSubmitted={() => {
-                      updateTaskStatusInDb(activeTask.id, 'PENDING_REVIEW');
                       setActiveTask(null);
                       fetchTasks();
                     }}

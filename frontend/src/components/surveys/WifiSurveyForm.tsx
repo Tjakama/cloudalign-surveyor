@@ -36,10 +36,12 @@ export default function WifiSurveyForm({ task, taskId, onSubmitted, onSubmitSurv
   const [cablingLength, setCablingLength] = useState('120m');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
+    setSubmitError('');
 
     const surveyPayload = {
       surveyType: 'Wi-Fi Infrastructure Survey',
@@ -61,21 +63,22 @@ export default function WifiSurveyForm({ task, taskId, onSubmitted, onSubmitSurv
       // Direct API persistence if invoked from dashboard
       const activeTaskId = taskId || task?.id;
       try {
+        if (!activeTaskId) throw new Error('Open an assigned task before submitting the survey.');
         const res = await fetch('/api/tasks', {
-          method: 'POST',
+          method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            title: `Wi-Fi Survey: ${siteName || 'Unnamed Site'}`,
+            id: activeTaskId,
             status: 'PENDING_REVIEW',
             surveyData: surveyPayload,
           }),
         });
 
-        if (res.ok && onSubmitted) {
-          onSubmitted();
-        }
+        const result = await res.json();
+        if (!res.ok || !result.success) throw new Error(result.error || 'Could not submit the Wi-Fi survey.');
+        onSubmitted?.();
       } catch (err) {
-        console.error('Failed to save Wi-Fi survey:', err);
+        setSubmitError(err instanceof Error ? err.message : 'Could not submit the Wi-Fi survey.');
       } finally {
         setIsSubmitting(false);
       }
@@ -98,6 +101,7 @@ export default function WifiSurveyForm({ task, taskId, onSubmitted, onSubmitSurv
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5">
+        {submitError && <p role="alert" className="rounded-lg bg-red-950 p-3 text-red-200">{submitError}</p>}
         {step === 1 ? (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">

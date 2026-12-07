@@ -15,21 +15,28 @@ export async function readSurveyActor(request: Request): Promise<SurveyActor | n
   return actor ? { id: actor.id, name: actor.name, email: actor.email, role: actor.role.toUpperCase() } : null;
 }
 
-export function canAccessSurveyPhotos(actor: SurveyActor | null, surveyData: Record<string, unknown>, surveyor: string | null) {
-  if (actor?.role === 'TECH_LEAD') return true;
-  if (actor?.role !== 'ENGINEER') return false;
-  const assignments = [
-    surveyData.assignedEngineerId,
-    surveyData.assignedEngineerEmail,
-    surveyData.assignedEngineerName,
-    surveyor,
-  ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+export function getTaskSurveyData(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
 
-  return assignments.length === 0 || assignments.some((value) =>
-    value.toLowerCase() === actor.id.toLowerCase()
-    || value.toLowerCase() === actor.email.toLowerCase()
-    || value.toLowerCase() === actor.name.toLowerCase()
-  );
+function normalizeAssignment(value: unknown) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+export function isAssignedEngineer(actor: SurveyActor, task: { surveyData: unknown; surveyor: string | null }) {
+  if (actor.role !== 'ENGINEER') return false;
+  const surveyData = getTaskSurveyData(task.surveyData);
+  const assignedId = normalizeAssignment(surveyData.assignedEngineerId);
+  if (assignedId) return assignedId === normalizeAssignment(actor.id);
+  const assignedEmail = normalizeAssignment(surveyData.assignedEngineerEmail);
+  if (assignedEmail) return assignedEmail === normalizeAssignment(actor.email);
+  const assignedName = normalizeAssignment(surveyData.assignedEngineerName) || normalizeAssignment(task.surveyor);
+  return Boolean(assignedName) && assignedName === normalizeAssignment(actor.name);
+}
+
+export function canAccessSurveyPhotos(actor: SurveyActor | null, task: { surveyData: unknown; surveyor: string | null }) {
+  if (actor?.role === 'TECH_LEAD') return true;
+  return actor !== null && isAssignedEngineer(actor, task);
 }
 
 export async function getSurveyTaskAccess(request: Request, taskId: string) {
@@ -40,11 +47,9 @@ export async function getSurveyTaskAccess(request: Request, taskId: string) {
   }
   const task = await prisma.task.findUnique({ where: { id: taskId } });
   if (!task) return { error: 'Survey task not found.', status: 404 as const };
-  const surveyData = (task.surveyData && typeof task.surveyData === 'object' && !Array.isArray(task.surveyData))
-    ? task.surveyData as Record<string, unknown>
-    : {};
-  if (!canAccessSurveyPhotos(actor, surveyData, task.surveyor)) {
-    return { error: 'This survey is assigned to another engineer.', status: 403 as const };
+  const surveyData = getTaskSurveyData(task.surveyData);
+  if (!canAccessSurveyPhotos(actor, task)) {
+    return { error: 'This survey is not assigned to you.', status: 403 as const };
   }
 
   return {
