@@ -56,7 +56,7 @@ export default function LoginPage() {
               priority
             />
           </div>
-          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">cloudalign Surveyor</h1>
+          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">Cloudalign Surveyor</h1>
         </div>
 
         {/* Error Alert */}
